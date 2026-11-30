@@ -4324,11 +4324,11 @@ export default function ItineraryBuilder({
                                 ? '🛫 Leg 1 Departure (Origin)'
                                 : '🛫 Departure Schedule'}
                             </span>
-                            <div className="grid grid-cols-2 gap-2">
+                            <div className="grid grid-cols-3 gap-1.5">
                               <div>
                                 <input
                                   type="text"
-                                  placeholder={sectorMode === 'bus' ? 'Departure City / Bus Stand' : sectorMode === 'train' ? 'Departure Station' : 'Departure City / Airport'}
+                                  placeholder={sectorMode === 'bus' ? 'Departure City / Stand' : sectorMode === 'train' ? 'Departure Station' : 'Departure City / Airport'}
                                   value={flight.departureCity || ''}
                                   onChange={(e) => handleUpdateFlightSector(flight.id, 'departureCity', e.target.value)}
                                   className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs"
@@ -4337,10 +4337,19 @@ export default function ItineraryBuilder({
                               <div>
                                 <input
                                   type="text"
-                                  placeholder="Departure Time (e.g. 07:15 AM)"
+                                  placeholder="Time (07:15 AM)"
                                   value={flight.departureTime || ''}
                                   onChange={(e) => handleUpdateFlightSector(flight.id, 'departureTime', e.target.value)}
                                   className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs font-semibold text-slate-800"
+                                />
+                              </div>
+                              <div>
+                                <input
+                                  type="date"
+                                  title="Departure Date"
+                                  value={flight.departureDate || ''}
+                                  onChange={(e) => handleUpdateFlightSector(flight.id, 'departureDate', e.target.value)}
+                                  className="w-full px-1.5 py-1 bg-white border border-slate-200 rounded text-[11px] text-slate-700"
                                 />
                               </div>
                             </div>
@@ -4351,11 +4360,11 @@ export default function ItineraryBuilder({
                               <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
                                 {sectorMode === 'bus' ? '🚏 Arrival Station / Drop' : sectorMode === 'train' ? '🚆 Arrival Railway Station' : '🛬 Arrival Schedule'}
                               </span>
-                              <div className="grid grid-cols-2 gap-2">
+                              <div className="grid grid-cols-3 gap-1.5">
                                 <div>
                                   <input
                                     type="text"
-                                    placeholder={sectorMode === 'bus' ? 'Arrival City / Bus Stand' : sectorMode === 'train' ? 'Arrival Station' : 'Arrival City / Airport'}
+                                    placeholder={sectorMode === 'bus' ? 'Arrival City / Stand' : sectorMode === 'train' ? 'Arrival Station' : 'Arrival City / Airport'}
                                     value={flight.arrivalCity || ''}
                                     onChange={(e) => handleUpdateFlightSector(flight.id, 'arrivalCity', e.target.value)}
                                     className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs"
@@ -4364,10 +4373,19 @@ export default function ItineraryBuilder({
                                 <div>
                                   <input
                                     type="text"
-                                    placeholder="Arrival Time (e.g. 09:30 AM)"
+                                    placeholder="Time (09:30 AM)"
                                     value={flight.arrivalTime || ''}
                                     onChange={(e) => handleUpdateFlightSector(flight.id, 'arrivalTime', e.target.value)}
                                     className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs font-semibold text-slate-800"
+                                  />
+                                </div>
+                                <div>
+                                  <input
+                                    type="date"
+                                    title="Arrival Date"
+                                    value={flight.arrivalDate || ''}
+                                    onChange={(e) => handleUpdateFlightSector(flight.id, 'arrivalDate', e.target.value)}
+                                    className="w-full px-1.5 py-1 bg-white border border-slate-200 rounded text-[11px] text-slate-700"
                                   />
                                 </div>
                               </div>
@@ -4377,11 +4395,11 @@ export default function ItineraryBuilder({
                               <span className="text-[10px] font-bold text-sky-700 uppercase tracking-wider block">
                                 🛬 Leg 1 Arrival (At Layover)
                               </span>
-                              <div className="grid grid-cols-2 gap-2">
+                              <div className="grid grid-cols-3 gap-1.5">
                                 <div>
                                   <input
                                     type="text"
-                                    placeholder="Layover City / Airport (e.g. Delhi DEL)"
+                                    placeholder="Layover City / Airport"
                                     value={connectingLegs[0].layoverCity || ''}
                                     onChange={(e) => handleUpdateConnectingLeg(flight.id, connectingLegs[0].id, 'layoverCity', e.target.value)}
                                     className="w-full px-2 py-1 bg-white border border-sky-200 rounded text-xs"
@@ -4390,10 +4408,19 @@ export default function ItineraryBuilder({
                                 <div>
                                   <input
                                     type="text"
-                                    placeholder="Leg 1 Arrival Time (e.g. 08:15 AM)"
+                                    placeholder="Time (08:15 AM)"
                                     value={connectingLegs[0].previousArrivalTime || ''}
                                     onChange={(e) => handleUpdateConnectingLeg(flight.id, connectingLegs[0].id, 'previousArrivalTime', e.target.value)}
                                     className="w-full px-2 py-1 bg-white border border-sky-200 rounded text-xs font-semibold text-slate-800"
+                                  />
+                                </div>
+                                <div>
+                                  <input
+                                    type="date"
+                                    title="Leg 1 Arrival Date"
+                                    value={connectingLegs[0].previousArrivalDate || ''}
+                                    onChange={(e) => handleUpdateConnectingLeg(flight.id, connectingLegs[0].id, 'previousArrivalDate', e.target.value)}
+                                    className="w-full px-1.5 py-1 bg-white border border-sky-200 rounded text-[11px] text-slate-700"
                                   />
                                 </div>
                               </div>
@@ -4498,7 +4525,7 @@ export default function ItineraryBuilder({
                                         <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
                                           🛫 Onward Departure (From Layover)
                                         </span>
-                                        <div className="grid grid-cols-2 gap-2">
+                                        <div className="grid grid-cols-3 gap-1.5">
                                           <div>
                                             <input
                                               type="text"
@@ -4511,10 +4538,19 @@ export default function ItineraryBuilder({
                                           <div>
                                             <input
                                               type="text"
-                                              placeholder="Onward Departure Time (e.g. 10:30 AM)"
+                                              placeholder="Time (10:30 AM)"
                                               value={leg.departureTime || ''}
                                               onChange={(e) => handleUpdateConnectingLeg(flight.id, leg.id, 'departureTime', e.target.value)}
                                               className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs font-semibold text-slate-800"
+                                            />
+                                          </div>
+                                          <div>
+                                            <input
+                                              type="date"
+                                              title="Onward Departure Date"
+                                              value={leg.departureDate || ''}
+                                              onChange={(e) => handleUpdateConnectingLeg(flight.id, leg.id, 'departureDate', e.target.value)}
+                                              className="w-full px-1.5 py-1 bg-white border border-slate-200 rounded text-[11px] text-slate-700"
                                             />
                                           </div>
                                         </div>
@@ -4525,11 +4561,11 @@ export default function ItineraryBuilder({
                                           {isFinalLeg ? '🛬 Final Destination Arrival' : '🛬 Arrival at Next Layover'}
                                         </span>
                                         {isFinalLeg ? (
-                                          <div className="grid grid-cols-2 gap-2">
+                                          <div className="grid grid-cols-3 gap-1.5">
                                             <div>
                                               <input
                                                 type="text"
-                                                placeholder="Final Arrival City / Airport"
+                                                placeholder="Final Arrival City"
                                                 value={flight.arrivalCity || ''}
                                                 onChange={(e) => handleUpdateFlightSector(flight.id, 'arrivalCity', e.target.value)}
                                                 className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs"
@@ -4538,19 +4574,28 @@ export default function ItineraryBuilder({
                                             <div>
                                               <input
                                                 type="text"
-                                                placeholder="Final Arrival Time (e.g. 12:15 PM)"
+                                                placeholder="Time (12:15 PM)"
                                                 value={flight.arrivalTime || ''}
                                                 onChange={(e) => handleUpdateFlightSector(flight.id, 'arrivalTime', e.target.value)}
                                                 className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs font-semibold text-slate-800"
                                               />
                                             </div>
+                                            <div>
+                                              <input
+                                                type="date"
+                                                title="Final Arrival Date"
+                                                value={flight.arrivalDate || ''}
+                                                onChange={(e) => handleUpdateFlightSector(flight.id, 'arrivalDate', e.target.value)}
+                                                className="w-full px-1.5 py-1 bg-white border border-slate-200 rounded text-[11px] text-slate-700"
+                                              />
+                                            </div>
                                           </div>
                                         ) : (
-                                          <div className="grid grid-cols-2 gap-2">
+                                          <div className="grid grid-cols-3 gap-1.5">
                                             <div>
                                               <input
                                                 type="text"
-                                                placeholder="Next Layover City / Airport"
+                                                placeholder="Next Layover City"
                                                 value={nextLeg?.layoverCity || ''}
                                                 onChange={(e) => nextLeg && handleUpdateConnectingLeg(flight.id, nextLeg.id, 'layoverCity', e.target.value)}
                                                 className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs"
@@ -4559,10 +4604,19 @@ export default function ItineraryBuilder({
                                             <div>
                                               <input
                                                 type="text"
-                                                placeholder="Leg Arrival Time"
+                                                placeholder="Time"
                                                 value={nextLeg?.previousArrivalTime || ''}
                                                 onChange={(e) => nextLeg && handleUpdateConnectingLeg(flight.id, nextLeg.id, 'previousArrivalTime', e.target.value)}
                                                 className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs font-semibold text-slate-800"
+                                              />
+                                            </div>
+                                            <div>
+                                              <input
+                                                type="date"
+                                                title="Leg Arrival Date"
+                                                value={nextLeg?.previousArrivalDate || ''}
+                                                onChange={(e) => nextLeg && handleUpdateConnectingLeg(flight.id, nextLeg.id, 'previousArrivalDate', e.target.value)}
+                                                className="w-full px-1.5 py-1 bg-white border border-slate-200 rounded text-[11px] text-slate-700"
                                               />
                                             </div>
                                           </div>

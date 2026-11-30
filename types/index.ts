@@ -234,10 +234,12 @@ export interface ConnectingFlightLeg {
   id: string;
   layoverCity: string; // e.g. "Delhi (DEL T3)"
   layoverDuration?: string; // e.g. "2h 15m"
+  previousArrivalDate?: string; // Preceding leg's arrival date at layover airport
   previousArrivalTime?: string; // Preceding leg's arrival time at layover airport
   airline?: string; // Connecting flight airline, e.g. "IndiGo"
   flightNumber?: string; // Connecting flight number, e.g. "6E-512"
   pnr?: string; // Optional separate PNR for connecting leg
+  departureDate?: string; // Onward departure date from layover airport
   departureTime?: string; // Onward departure time from layover airport
 }
 

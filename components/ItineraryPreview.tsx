@@ -43,7 +43,7 @@ import confetti from 'canvas-confetti';
 import { exportElementToPdf } from '@/lib/pdf-export';
 import { getVoucherReferenceNumber } from '@/lib/storage';
 import { COMPREHENSIVE_ATTRACTIONS, COMPREHENSIVE_DESTINATIONS, getAttractionImage } from '@/lib/catalog-data';
-import { formatDateDMY, formatDayDate } from '@/lib/utils';
+import { formatDateDMY, formatDayDate, getDayDateISO, resolveFlightDisplayDate } from '@/lib/utils';
 import { ensureOvernightStayText, getRouteSubtitle, getDayMainHeading } from '@/lib/narrative-generator';
 import { Itinerary, AppSettings, ItineraryDay, DayMealPlan, Destination, Attraction, HotelStarTier, DayHotelTiers, TierPricingData, PricingTiers, DayHotelSelection } from '@/types';
 import { SafeImage } from './SafeImage';
@@ -1414,6 +1414,13 @@ export default function ItineraryPreview({
                               Array.isArray(fl.connectingLegs) &&
                               fl.connectingLegs.length > 0;
                             const connectingLegs = hasConnectingLegs ? fl.connectingLegs! : [];
+                            const tripStartIso = !itinerary.datesNotConfirmed && itinerary.startDate ? itinerary.startDate : undefined;
+                            const tripEndIso = !itinerary.datesNotConfirmed
+                              ? (itinerary.endDate || (itinerary.startDate ? getDayDateISO(itinerary.startDate, itinerary.days?.length || itinerary.daysCount || 1) : undefined))
+                              : undefined;
+                            const sectorFallbackDate = fl.type === 'arrival' ? tripStartIso : fl.type === 'departure' ? tripEndIso : undefined;
+                            const primaryDepDate = resolveFlightDisplayDate(fl.departureDate, fl.arrivalDate, sectorFallbackDate);
+                            const primaryArrDate = resolveFlightDisplayDate(fl.arrivalDate, fl.departureDate, sectorFallbackDate);
 
                             return (
                               <div
@@ -1467,7 +1474,7 @@ export default function ItineraryPreview({
 
                                 {!hasConnectingLegs ? (
                                   <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 pt-0.5">
-                                    {/* Departure Column: City on top, Time directly underneath */}
+                                    {/* Departure Column: City on top, Time and Date directly underneath */}
                                     <div className="min-w-0">
                                       <div className="font-bold text-slate-900 text-[11px] leading-tight break-words">
                                         {fl.departureCity || 'Origin'}
@@ -1475,12 +1482,17 @@ export default function ItineraryPreview({
                                       <div className="text-[10px] font-semibold text-slate-600 mt-0.5">
                                         {fl.departureTime || 'TBA'}
                                       </div>
+                                      {primaryDepDate && (
+                                        <div className="text-[9.5px] font-medium text-slate-500 mt-0.5">
+                                          {primaryDepDate}
+                                        </div>
+                                      )}
                                     </div>
 
                                     {/* Centered Right Arrow */}
                                     <span className="text-sky-600 font-bold text-xs px-1 text-center">➔</span>
 
-                                    {/* Arrival Column: Destination City on top, Time directly underneath */}
+                                    {/* Arrival Column: Destination City on top, Time and Date directly underneath */}
                                     <div className="min-w-0 text-right">
                                       <div className="font-bold text-slate-900 text-[11px] leading-tight break-words">
                                         {fl.arrivalCity || 'Destination'}
@@ -1488,47 +1500,83 @@ export default function ItineraryPreview({
                                       <div className="text-[10px] font-semibold text-slate-600 mt-0.5">
                                         {fl.arrivalTime || 'TBA'}
                                       </div>
+                                      {primaryArrDate && (
+                                        <div className="text-[9.5px] font-medium text-slate-500 mt-0.5">
+                                          {primaryArrDate}
+                                        </div>
+                                      )}
                                     </div>
                                   </div>
                                 ) : (
                                   <div className="space-y-1">
                                     {/* Leg 1 Card (Rendered once, never repeated) */}
-                                    <div className="bg-slate-50/90 px-2 py-1 rounded border border-slate-100 space-y-1">
-                                      <div className="flex items-center justify-between text-[10px] text-slate-700 border-b border-slate-200/60 pb-0.5">
-                                        <span>
-                                          <span className="font-bold text-sky-800 mr-1">Leg 1:</span>
-                                          <strong className="text-slate-900">{fl.airline}</strong>{' '}
-                                          <span className="font-mono font-semibold text-sky-900">{fl.flightNumber}</span>
-                                        </span>
-                                        {fl.pnr && (
-                                          <span className="font-mono text-[9px] text-slate-500">PNR: {fl.pnr}</span>
-                                        )}
-                                      </div>
-                                      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                                        <div className="min-w-0">
-                                          <div className="font-bold text-slate-900 text-[10.5px] leading-tight break-words">
-                                            {fl.departureCity || 'Origin'}
+                                    {(() => {
+                                      const leg1ArrDate = resolveFlightDisplayDate(
+                                        connectingLegs[0].previousArrivalDate,
+                                        fl.departureDate,
+                                        fl.arrivalDate,
+                                        sectorFallbackDate
+                                      );
+                                      return (
+                                        <div className="bg-slate-50/90 px-2 py-1 rounded border border-slate-100 space-y-1">
+                                          <div className="flex items-center justify-between text-[10px] text-slate-700 border-b border-slate-200/60 pb-0.5">
+                                            <span>
+                                              <span className="font-bold text-sky-800 mr-1">Leg 1:</span>
+                                              <strong className="text-slate-900">{fl.airline}</strong>{' '}
+                                              <span className="font-mono font-semibold text-sky-900">{fl.flightNumber}</span>
+                                            </span>
+                                            {fl.pnr && (
+                                              <span className="font-mono text-[9px] text-slate-500">PNR: {fl.pnr}</span>
+                                            )}
                                           </div>
-                                          <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
-                                            {fl.departureTime || 'TBA'}
+                                          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                                            <div className="min-w-0">
+                                              <div className="font-bold text-slate-900 text-[10.5px] leading-tight break-words">
+                                                {fl.departureCity || 'Origin'}
+                                              </div>
+                                              <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
+                                                {fl.departureTime || 'TBA'}
+                                              </div>
+                                              {primaryDepDate && (
+                                                <div className="text-[9px] font-medium text-slate-500 mt-0.5">
+                                                  {primaryDepDate}
+                                                </div>
+                                              )}
+                                            </div>
+                                            <span className="text-sky-600 font-bold text-xs px-1 text-center">➔</span>
+                                            <div className="min-w-0 text-right">
+                                              <div className="font-bold text-slate-900 text-[10.5px] leading-tight break-words">
+                                                {connectingLegs[0].layoverCity || 'Layover'}
+                                              </div>
+                                              <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
+                                                {connectingLegs[0].previousArrivalTime || 'TBA'}
+                                              </div>
+                                              {leg1ArrDate && (
+                                                <div className="text-[9px] font-medium text-slate-500 mt-0.5">
+                                                  {leg1ArrDate}
+                                                </div>
+                                              )}
+                                            </div>
                                           </div>
                                         </div>
-                                        <span className="text-sky-600 font-bold text-xs px-1 text-center">➔</span>
-                                        <div className="min-w-0 text-right">
-                                          <div className="font-bold text-slate-900 text-[10.5px] leading-tight break-words">
-                                            {connectingLegs[0].layoverCity || 'Layover'}
-                                          </div>
-                                          <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
-                                            {connectingLegs[0].previousArrivalTime || 'TBA'}
-                                          </div>
-                                        </div>
-                                      </div>
-                                    </div>
+                                      );
+                                    })()}
 
                                     {connectingLegs.map((leg, legIdx) => {
                                       const isFinal = legIdx === connectingLegs.length - 1;
-                                      const nextCity = isFinal ? fl.arrivalCity : connectingLegs[legIdx + 1]?.layoverCity;
-                                      const nextArrivalTime = isFinal ? fl.arrivalTime : connectingLegs[legIdx + 1]?.previousArrivalTime;
+                                      const nextLeg = !isFinal ? connectingLegs[legIdx + 1] : null;
+                                      const nextCity = isFinal ? fl.arrivalCity : nextLeg?.layoverCity;
+                                      const nextArrivalTime = isFinal ? fl.arrivalTime : nextLeg?.previousArrivalTime;
+                                      const legDepDate = resolveFlightDisplayDate(
+                                        leg.departureDate,
+                                        leg.previousArrivalDate,
+                                        fl.departureDate,
+                                        fl.arrivalDate,
+                                        sectorFallbackDate
+                                      );
+                                      const legArrDate = isFinal
+                                        ? resolveFlightDisplayDate(fl.arrivalDate, leg.departureDate, fl.departureDate, sectorFallbackDate)
+                                        : resolveFlightDisplayDate(nextLeg?.previousArrivalDate, leg.departureDate, fl.arrivalDate, sectorFallbackDate);
                                       return (
                                         <React.Fragment key={leg.id}>
                                           <div className="flex items-center gap-1.5 text-[9.5px] font-semibold text-amber-800 bg-amber-50/90 px-2 py-0.5 rounded border border-amber-200/60">
@@ -1558,6 +1606,11 @@ export default function ItineraryPreview({
                                                 <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
                                                   {leg.departureTime || 'TBA'}
                                                 </div>
+                                                {legDepDate && (
+                                                  <div className="text-[9px] font-medium text-slate-500 mt-0.5">
+                                                    {legDepDate}
+                                                  </div>
+                                                )}
                                               </div>
                                               <span className="text-sky-600 font-bold text-xs px-1 text-center">➔</span>
                                               <div className="min-w-0 text-right">
@@ -1567,6 +1620,11 @@ export default function ItineraryPreview({
                                                 <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
                                                   {nextArrivalTime || 'TBA'}
                                                 </div>
+                                                {legArrDate && (
+                                                  <div className="text-[9px] font-medium text-slate-500 mt-0.5">
+                                                    {legArrDate}
+                                                  </div>
+                                                )}
                                               </div>
                                             </div>
                                           </div>

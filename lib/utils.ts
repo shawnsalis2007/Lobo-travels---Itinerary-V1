@@ -98,3 +98,13 @@ export function getDayDateISO(startDate?: string, dayNumber: number = 1): string
   const dd = String(d.getDate()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}`;
 }
+
+/**
+ * Resolves and formats a flight/transit leg date (DD-MM-YYYY) with graceful fallback
+ */
+export function resolveFlightDisplayDate(
+  ...dateCandidates: (string | undefined)[]
+): string {
+  const chosen = dateCandidates.find(d => typeof d === 'string' && d.trim().length > 0);
+  return chosen ? formatDateDMY(chosen.trim()) : '';
+}
