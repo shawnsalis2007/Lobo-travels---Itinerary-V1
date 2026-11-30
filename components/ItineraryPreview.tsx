@@ -86,20 +86,123 @@ export default function ItineraryPreview({
   const [saveSuccessNotice, setSaveSuccessNotice] = useState<boolean>(false);
   const [hotelMatrixView, setHotelMatrixView] = useState<'matrix' | '3_star' | '4_star' | '5_star'>('matrix');
 
-  // Helper to determine if any accommodations are present
+  // Helper to determine if any accommodations are included or selected
   const hasAccommodations = React.useMemo(() => {
     if (itinerary.includeHotels === false) return false;
-    return itinerary.days.some(day => 
-      !day.departureDetails?.enabled && 
-      !day.excludeHotel && 
-      (
-        Boolean(day.hotel?.name && day.hotel.name.trim()) ||
-        Boolean(day.hotelTiers?.fourStar?.name && day.hotelTiers.fourStar.name.trim()) ||
-        Boolean(day.hotelTiers?.threeStar?.name && day.hotelTiers.threeStar.name.trim()) ||
-        Boolean(day.hotelTiers?.fiveStar?.name && day.hotelTiers.fiveStar.name.trim())
+    const eligibleDays = (itinerary.days || []).filter(
+      day => !day.departureDetails?.enabled && !day.excludeHotel
+    );
+    if (eligibleDays.length === 0) return false;
+
+    const hasExplicitHotel = eligibleDays.some(day =>
+      Boolean(day.hotel?.name?.trim() || day.hotel?.hotelId?.trim()) ||
+      Boolean(
+        day.hotelTiers?.threeStar?.name?.trim() || day.hotelTiers?.threeStar?.hotelId?.trim() ||
+        day.hotelTiers?.fourStar?.name?.trim() || day.hotelTiers?.fourStar?.hotelId?.trim() ||
+        day.hotelTiers?.fiveStar?.name?.trim() || day.hotelTiers?.fiveStar?.hotelId?.trim()
+      ) ||
+      Boolean(
+        day.categoryWiseHotels?.threeStar?.some(h => h?.name?.trim() || h?.hotelId?.trim()) ||
+        day.categoryWiseHotels?.fourStar?.some(h => h?.name?.trim() || h?.hotelId?.trim()) ||
+        day.categoryWiseHotels?.fiveStar?.some(h => h?.name?.trim() || h?.hotelId?.trim())
       )
     );
-  }, [itinerary.includeHotels, itinerary.days]);
+
+    if (hasExplicitHotel) return true;
+    if (itinerary.hotelTiersEnabled) return true;
+    if (itinerary.lumpSumComponents?.hotel === false) return false;
+    if ((itinerary.accommodationRate ?? 0) > 0 || (itinerary.costBreakdown?.accommodation ?? 0) > 0) return true;
+
+    return false;
+  }, [
+    itinerary.includeHotels,
+    itinerary.hotelTiersEnabled,
+    itinerary.lumpSumComponents?.hotel,
+    itinerary.accommodationRate,
+    itinerary.costBreakdown?.accommodation,
+    itinerary.days
+  ]);
+
+  // Deduplicate flight sectors and connecting flight legs so Leg 1 / Leg 2 never repeat
+  const deduplicatedFlights = React.useMemo(() => {
+    const rawFlights = itinerary.flightBookings?.flights || [];
+    const seenFlightIds = new Set<string>();
+    const seenFlightSigs = new Set<string>();
+    const result: typeof rawFlights = [];
+
+    for (const fl of rawFlights) {
+      if (!fl) continue;
+      if (fl.id && seenFlightIds.has(fl.id)) continue;
+
+      const hasFlightIdentity = Boolean(fl.flightNumber?.trim() || fl.departureCity?.trim() || fl.arrivalCity?.trim());
+      const flightSig = `${fl.type}|${fl.transitType || 'flight'}|${(fl.airline || '').trim().toLowerCase()}|${(fl.flightNumber || '').trim().toLowerCase()}|${(fl.departureCity || '').trim().toLowerCase()}|${(fl.arrivalCity || '').trim().toLowerCase()}|${(fl.departureTime || '').trim().toLowerCase()}`;
+      if (hasFlightIdentity && seenFlightSigs.has(flightSig)) continue;
+
+      if (fl.id) seenFlightIds.add(fl.id);
+      if (hasFlightIdentity) seenFlightSigs.add(flightSig);
+
+      if ((fl.transitType || 'flight') === 'flight' && fl.isConnecting && Array.isArray(fl.connectingLegs) && fl.connectingLegs.length > 0) {
+        const seenLegIds = new Set<string>();
+        const seenLegSigs = new Set<string>();
+        const leg1Sig = `${(fl.airline || '').trim().toLowerCase()}|${(fl.flightNumber || '').trim().toLowerCase()}|${(fl.departureCity || '').trim().toLowerCase()}|${(fl.departureTime || '').trim().toLowerCase()}`;
+        if (fl.flightNumber?.trim() || fl.departureTime?.trim()) {
+          seenLegSigs.add(leg1Sig);
+        }
+
+        const uniqueLegs = fl.connectingLegs.filter((leg) => {
+          if (!leg) return false;
+          if (leg.id && seenLegIds.has(leg.id)) return false;
+
+          const hasLegIdentity = Boolean(leg.flightNumber?.trim() || leg.layoverCity?.trim() || leg.departureTime?.trim());
+          const legSig = `${(leg.airline || fl.airline || '').trim().toLowerCase()}|${(leg.flightNumber || '').trim().toLowerCase()}|${(leg.layoverCity || '').trim().toLowerCase()}|${(leg.departureTime || '').trim().toLowerCase()}`;
+          if (hasLegIdentity && seenLegSigs.has(legSig)) return false;
+
+          if (leg.id) seenLegIds.add(leg.id);
+          if (hasLegIdentity) seenLegSigs.add(legSig);
+          return true;
+        });
+
+        result.push({
+          ...fl,
+          connectingLegs: uniqueLegs,
+          isConnecting: uniqueLegs.length > 0
+        });
+      } else {
+        result.push(fl);
+      }
+    }
+
+    return result;
+  }, [itinerary.flightBookings?.flights]);
+
+  // Reliable guest/pack count & breakdown formatter (adults + children with ages + total count)
+  const paxDisplay = React.useMemo(() => {
+    const adults = typeof itinerary.adults === 'number' && itinerary.adults > 0 ? itinerary.adults : 1;
+    const children = typeof itinerary.children === 'number' && itinerary.children >= 0
+      ? itinerary.children
+      : (Array.isArray(itinerary.childrenDetails) ? itinerary.childrenDetails.length : 0);
+    const computedTotal = adults + children;
+    const totalPax = typeof itinerary.totalPax === 'number' && itinerary.totalPax >= computedTotal
+      ? itinerary.totalPax
+      : computedTotal;
+
+    let computedBreakdown = `${adults} ${adults === 1 ? 'Adult' : 'Adults'}`;
+    if (children > 0) {
+      const details = Array.isArray(itinerary.childrenDetails) ? itinerary.childrenDetails.slice(0, children) : [];
+      const ageLabels = details
+        .filter((c) => c !== null && c !== undefined && typeof c.age === 'number')
+        .map((c) => (c.age > 0 ? `Age ${c.age}` : 'Infant'));
+      const agesText = ageLabels.length > 0 ? ` (${ageLabels.join(', ')})` : '';
+      computedBreakdown += ` + ${children} ${children === 1 ? 'Child' : 'Children'}${agesText}`;
+    }
+
+    const summary =
+      itinerary.paxSummary && itinerary.paxSummary.trim() && (children === 0 || /child/i.test(itinerary.paxSummary))
+        ? itinerary.paxSummary.trim()
+        : computedBreakdown;
+
+    return { totalPax, adults, children, summary };
+  }, [itinerary.adults, itinerary.children, itinerary.childrenDetails, itinerary.totalPax, itinerary.paxSummary]);
 
   const handleUpdateDayTitle = (dayIndex: number, newTitle: string) => {
     const updatedDays = [...itinerary.days];
@@ -1014,11 +1117,11 @@ export default function ItineraryPreview({
           {/* ===================================================================== */}
           <div 
             className="proposal-section pdf-page cover-page bg-white text-[#151521] border border-slate-200 relative font-sans flex flex-col justify-between"
-            style={{ width: '794px', minWidth: '794px', height: '1123px', minHeight: '1123px', padding: '40px 48px 44px 48px', boxSizing: 'border-box' }}
+            style={{ width: '794px', minWidth: '794px', minHeight: '1123px', padding: '40px 48px 44px 48px', boxSizing: 'border-box' }}
           >
             <div>
               {/* Header */}
-              <div className="flex items-center justify-between border-b-2 border-[#151521] pb-4 mb-6">
+              <div className="flex items-center justify-between border-b-2 border-[#151521] pb-4 mb-5">
                 <div className="flex items-center gap-3">
                   <div className="h-12 w-12 rounded-lg overflow-hidden flex items-center justify-center p-1 bg-slate-50 border border-slate-200">
                     <img 
@@ -1048,7 +1151,7 @@ export default function ItineraryPreview({
               </div>
 
               {/* Tour Titles */}
-              <div className="space-y-2 mb-6">
+              <div className="space-y-1.5 mb-4">
                 <div className="inline-block px-2.5 py-0.5 rounded bg-[#26214F] text-amber-300 font-bold text-[10px] uppercase tracking-widest">
                   Custom Tailored Itinerary
                 </div>
@@ -1071,27 +1174,8 @@ export default function ItineraryPreview({
                 </p>
               </div>
 
-              {/* Cover Hero Image - Dynamically selected from tour sights or starting destination */}
-              <div className={`rounded-xl overflow-hidden shadow-md border border-slate-200 mb-4 relative group ${
-                (itinerary.flightBookings?.flightsBookedByUs || itinerary.flightBookings?.railwayBookedByUs || itinerary.flightBookings?.busBookedByUs) && itinerary.flightBookings?.flights?.length ? 'h-60' : 'h-80'
-              }`}>
-                <SafeImage src={smartCoverImage} alt={itinerary.tourName || "Tour Destination"} className="w-full h-full object-cover" />
-                {isInlineEditMode && (
-                  <div className="absolute bottom-2 right-2 bg-slate-900/90 backdrop-blur-xs text-white text-[10px] px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 shadow-md border border-slate-700">
-                    <span className="font-semibold text-amber-300">Cover URL:</span>
-                    <input
-                      type="text"
-                      value={itinerary.coverImage || ''}
-                      onChange={(e) => updateField('coverImage', e.target.value)}
-                      placeholder="Paste custom cover image link"
-                      className="text-[10px] bg-slate-800 text-white border border-slate-600 rounded px-1.5 py-0.5 w-52 focus:outline-hidden focus:border-amber-400"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Key Facts Grid */}
-              <div className="grid grid-cols-4 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs mb-3.5">
+              {/* Key Facts / Client Header Summary Grid */}
+              <div className="grid grid-cols-4 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs mb-3">
                 <div>
                   <span className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold block mb-0.5">
                     Prepared For
@@ -1203,14 +1287,53 @@ export default function ItineraryPreview({
                 </div>
               </div>
 
-              {/* Confirmed Travel Details & Tickets (Transit Logistics) */}
-              {(itinerary.flightBookings?.flightsBookedByUs || itinerary.flightBookings?.railwayBookedByUs || itinerary.flightBookings?.busBookedByUs) && itinerary.flightBookings.flights?.length > 0 && (
-                <div className="p-3.5 rounded-xl bg-gradient-to-br from-sky-50 to-indigo-50/60 border border-sky-200 text-xs space-y-2 mb-3.5">
+              {/* Packs / Guests Summary (Positioned right under Client/Header summary) */}
+              <div className="flex flex-wrap items-center justify-between p-3 rounded-xl bg-[#151521] text-white text-xs gap-2 mb-3">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Users className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span className="font-bold text-amber-300">
+                    Total Guests: {paxDisplay.totalPax} Pax
+                  </span>
+                  <span className="text-slate-400">·</span>
+                  <span className="font-medium text-white">
+                    {paxDisplay.summary}
+                  </span>
+                </div>
+                {itinerary.hotelTiersEnabled && (
+                  <div className="flex items-center gap-1 bg-white/10 px-2 py-1 rounded-lg text-[10px]">
+                    <span className="text-slate-300">Quote Tier:</span>
+                    {(['3_star', '4_star', '5_star'] as HotelStarTier[]).filter(t => {
+                      const enabled = itinerary.enabledHotelTiers || { star3: true, star4: true, star5: true };
+                      if (t === '3_star') return enabled.star3 !== false;
+                      if (t === '4_star') return enabled.star4 !== false;
+                      if (t === '5_star') return enabled.star5 !== false;
+                      return true;
+                    }).map(t => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => handleSwitchTier(t)}
+                        className={`px-1.5 py-0.5 rounded font-bold transition ${
+                          (itinerary.selectedHotelTier || '4_star') === t
+                            ? 'bg-amber-400 text-slate-950 shadow-sm'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {t === '3_star' ? '3★' : t === '4_star' ? '4★' : '5★'}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Confirmed Travel Details & Tickets (Transit Logistics - Near Top Under Packs Summary) */}
+              {(itinerary.flightBookings?.flightsBookedByUs || itinerary.flightBookings?.railwayBookedByUs || itinerary.flightBookings?.busBookedByUs || itinerary.flightBookings?.outboundBookedByUs) && deduplicatedFlights.length > 0 && (
+                <div className="p-3 rounded-xl bg-gradient-to-br from-sky-50 to-indigo-50/60 border border-sky-200 text-xs space-y-2 mb-3.5">
                   <div className="flex items-center justify-between border-b border-sky-200/80 pb-1.5">
                     <span className="font-bold text-sky-950 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
-                      {itinerary.flightBookings.flightsBookedByUs && <Plane className="w-3.5 h-3.5 text-sky-600" />}
-                      {itinerary.flightBookings.railwayBookedByUs && <Train className="w-3.5 h-3.5 text-emerald-600" />}
-                      {itinerary.flightBookings.busBookedByUs && <Bus className="w-3.5 h-3.5 text-amber-600" />}
+                      {itinerary.flightBookings?.flightsBookedByUs && <Plane className="w-3.5 h-3.5 text-sky-600" />}
+                      {itinerary.flightBookings?.railwayBookedByUs && <Train className="w-3.5 h-3.5 text-emerald-600" />}
+                      {itinerary.flightBookings?.busBookedByUs && <Bus className="w-3.5 h-3.5 text-amber-600" />}
                       {getTransitHeaderTitle(itinerary.flightBookings)}
                     </span>
                     <span className="text-[10px] font-bold text-sky-800 bg-sky-200/60 px-2 py-0.5 rounded">
@@ -1219,7 +1342,7 @@ export default function ItineraryPreview({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                    {itinerary.flightBookings.flights.map((fl) => {
+                    {deduplicatedFlights.map((fl) => {
                       const mode = fl.transitType || 'flight';
                       const cleanSector = cleanTransitText(fl.sectorTitle);
                       const hasConnectingLegs =
@@ -1236,7 +1359,7 @@ export default function ItineraryPreview({
                             hasConnectingLegs ? 'sm:col-span-2' : ''
                           }`}
                         >
-                          {/* Top Header Row: Direction Badge, Airline + Flight Number, and PNR */}
+                          {/* Top Header Row: Direction Badge, Airline + Flight Number (direct), and PNR */}
                           <div className="space-y-1 border-b border-sky-100/80 pb-1.5">
                             <div className="flex flex-wrap items-center justify-between gap-1.5">
                               <div className="flex items-center gap-1.5 flex-wrap">
@@ -1269,29 +1392,13 @@ export default function ItineraryPreview({
                               )}
                             </div>
 
-                            {/* Airline & Flight Number prominently at top right beneath badge */}
-                            {!hasConnectingLegs ? (
+                            {/* For direct single-leg flights, show Airline & Flight Number right beneath the badge */}
+                            {!hasConnectingLegs && (
                               <div className="flex items-center gap-1.5 text-[10.5px] text-slate-700">
                                 <strong className="text-slate-900">{fl.airline}</strong>
                                 {fl.flightNumber && (
                                   <span className="font-mono font-bold text-sky-900">{fl.flightNumber}</span>
                                 )}
-                              </div>
-                            ) : (
-                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-slate-700">
-                                <span>
-                                  <span className="font-bold text-sky-800 mr-1">Leg 1:</span>
-                                  <strong className="text-slate-900">{fl.airline}</strong>{' '}
-                                  <span className="font-mono font-semibold text-sky-900">{fl.flightNumber}</span>
-                                </span>
-                                {connectingLegs.map((leg, lIdx) => (
-                                  <span key={`${leg.id}-hdr`}>
-                                    <span className="text-slate-300 mr-2">|</span>
-                                    <span className="font-bold text-indigo-800 mr-1">Leg {lIdx + 2}:</span>
-                                    <strong className="text-slate-900">{leg.airline || fl.airline}</strong>{' '}
-                                    <span className="font-mono font-semibold text-indigo-900">{leg.flightNumber || ''}</span>
-                                  </span>
-                                ))}
                               </div>
                             )}
                           </div>
@@ -1323,7 +1430,7 @@ export default function ItineraryPreview({
                             </div>
                           ) : (
                             <div className="space-y-1.5">
-                              {/* Leg 1 Card */}
+                              {/* Leg 1 Card (Rendered once, never repeated) */}
                               <div className="bg-slate-50/90 px-2.5 py-1.5 rounded border border-slate-100 space-y-1">
                                 <div className="flex items-center justify-between text-[10px] text-slate-700 border-b border-slate-200/60 pb-1">
                                   <span>
@@ -1419,35 +1526,21 @@ export default function ItineraryPreview({
                 </div>
               )}
 
-              {/* Passengers Summary (Tour Cost omitted from First Page) */}
-              <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#151521] text-white text-xs gap-2">
-                <div className="flex items-center gap-2">
-                  <Users className="w-4 h-4 text-amber-400" />
-                  <span><strong>Total Guests:</strong> {itinerary.paxSummary}</span>
-                </div>
-                {itinerary.hotelTiersEnabled && (
-                  <div className="flex items-center gap-1 bg-white/10 px-2 py-1 rounded-lg text-[10px]">
-                    <span className="text-slate-300">Quote Tier:</span>
-                    {(['3_star', '4_star', '5_star'] as HotelStarTier[]).filter(t => {
-                      const enabled = itinerary.enabledHotelTiers || { star3: true, star4: true, star5: true };
-                      if (t === '3_star') return enabled.star3 !== false;
-                      if (t === '4_star') return enabled.star4 !== false;
-                      if (t === '5_star') return enabled.star5 !== false;
-                      return true;
-                    }).map(t => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => handleSwitchTier(t)}
-                        className={`px-1.5 py-0.5 rounded font-bold transition ${
-                          (itinerary.selectedHotelTier || '4_star') === t
-                            ? 'bg-amber-400 text-slate-950 shadow-sm'
-                            : 'text-slate-300 hover:text-white'
-                        }`}
-                      >
-                        {t === '3_star' ? '3★' : t === '4_star' ? '4★' : '5★'}
-                      </button>
-                    ))}
+              {/* Cover Hero Image - Dynamically selected from tour sights or starting destination */}
+              <div className={`rounded-xl overflow-hidden shadow-md border border-slate-200 mb-3 relative group ${
+                (itinerary.flightBookings?.flightsBookedByUs || itinerary.flightBookings?.railwayBookedByUs || itinerary.flightBookings?.busBookedByUs || itinerary.flightBookings?.outboundBookedByUs) && deduplicatedFlights.length ? 'h-56' : 'h-72'
+              }`}>
+                <SafeImage src={smartCoverImage} alt={itinerary.tourName || "Tour Destination"} className="w-full h-full object-cover" />
+                {isInlineEditMode && (
+                  <div className="absolute bottom-2 right-2 bg-slate-900/90 backdrop-blur-xs text-white text-[10px] px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 shadow-md border border-slate-700">
+                    <span className="font-semibold text-amber-300">Cover URL:</span>
+                    <input
+                      type="text"
+                      value={itinerary.coverImage || ''}
+                      onChange={(e) => updateField('coverImage', e.target.value)}
+                      placeholder="Paste custom cover image link"
+                      className="text-[10px] bg-slate-800 text-white border border-slate-600 rounded px-1.5 py-0.5 w-52 focus:outline-hidden focus:border-amber-400"
+                    />
                   </div>
                 )}
               </div>
@@ -1885,19 +1978,26 @@ export default function ItineraryPreview({
                     })()}
 
                     {/* Hotel & Night Stay (Completely omitted when Departure is active or Hotel is Excluded or No Accommodations Added) */}
-                    {hasAccommodations && !day.departureDetails?.enabled && !day.excludeHotel && (
-                      <div className="p-2 rounded-lg bg-slate-50 border border-slate-100 text-[11px] flex items-center justify-between text-slate-700">
-                        <div className="flex items-center gap-1.5">
-                          <Building2 className="w-3.5 h-3.5 text-indigo-600" />
-                          <span>
-                            <strong>Hotel:</strong> {day.hotel?.name || `Partner Hotel in ${day.overnightLocation}`} ({day.hotel?.roomCategory || 'Deluxe Room'})
+                    {hasAccommodations && !day.departureDetails?.enabled && !day.excludeHotel && (() => {
+                      const activeTierKey = itinerary.selectedHotelTier === '3_star' ? 'threeStar' : itinerary.selectedHotelTier === '5_star' ? 'fiveStar' : 'fourStar';
+                      const tierHotel = itinerary.hotelTiersEnabled
+                        ? (day.hotelTiers?.[activeTierKey] || day.categoryWiseHotels?.[activeTierKey]?.[0])
+                        : undefined;
+                      const dayHotel = (tierHotel?.name?.trim() ? tierHotel : null) || day.hotel || tierHotel;
+                      return (
+                        <div className="p-2 rounded-lg bg-slate-50 border border-slate-100 text-[11px] flex items-center justify-between text-slate-700">
+                          <div className="flex items-center gap-1.5">
+                            <Building2 className="w-3.5 h-3.5 text-indigo-600" />
+                            <span>
+                              <strong>Hotel:</strong> {dayHotel?.name || `Partner Hotel in ${day.overnightLocation}`} ({dayHotel?.roomCategory || 'Deluxe Room'})
+                            </span>
+                          </div>
+                          <span className="text-[10px] text-slate-500 font-medium">
+                            {dayHotel?.mealPlan || 'Breakfast Included (CP)'}
                           </span>
                         </div>
-                        <span className="text-[10px] text-slate-500 font-medium">
-                          {day.hotel?.mealPlan || 'Breakfast Included (CP)'}
-                        </span>
-                      </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 ))}
               </div>
@@ -2134,7 +2234,10 @@ export default function ItineraryPreview({
                         <tbody className="divide-y divide-slate-100 text-slate-700 text-[11px]">
                           {itinerary.days.filter((day) => !day.departureDetails?.enabled && !day.excludeHotel).map((day) => {
                             const activeTierKey = itinerary.selectedHotelTier === '3_star' ? 'threeStar' : itinerary.selectedHotelTier === '5_star' ? 'fiveStar' : 'fourStar';
-                            const displayedHotel = (itinerary.hotelTiersEnabled && day.hotelTiers?.[activeTierKey]) ? day.hotelTiers[activeTierKey] : day.hotel;
+                            const tierOption = itinerary.hotelTiersEnabled
+                              ? (day.hotelTiers?.[activeTierKey] || day.categoryWiseHotels?.[activeTierKey]?.[0])
+                              : undefined;
+                            const displayedHotel = (tierOption?.name?.trim() ? tierOption : null) || day.hotel || tierOption;
                             return (
                               <tr key={day.id} className="hover:bg-slate-50/50">
                                 <td className="py-1.5 px-3 font-semibold text-slate-900 whitespace-nowrap">

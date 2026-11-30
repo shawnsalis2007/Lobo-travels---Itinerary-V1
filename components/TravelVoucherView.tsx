@@ -82,6 +82,86 @@ export default function TravelVoucherView({
   // Voucher reference number with LTV prefix (e.g. LT-2026-0001 -> LTV-2026-0001)
   const voucherReference = getVoucherReferenceNumber(itinerary.referenceNumber);
 
+  // Deduplicate flight sectors and connecting legs
+  const deduplicatedFlights = React.useMemo(() => {
+    const rawFlights = itinerary.flightBookings?.flights || [];
+    const seenFlightIds = new Set<string>();
+    const seenFlightSigs = new Set<string>();
+    const result: typeof rawFlights = [];
+
+    for (const fl of rawFlights) {
+      if (!fl) continue;
+      if (fl.id && seenFlightIds.has(fl.id)) continue;
+
+      const hasFlightIdentity = Boolean(fl.flightNumber?.trim() || fl.departureCity?.trim() || fl.arrivalCity?.trim());
+      const flightSig = `${fl.type}|${fl.transitType || 'flight'}|${(fl.airline || '').trim().toLowerCase()}|${(fl.flightNumber || '').trim().toLowerCase()}|${(fl.departureCity || '').trim().toLowerCase()}|${(fl.arrivalCity || '').trim().toLowerCase()}|${(fl.departureTime || '').trim().toLowerCase()}`;
+      if (hasFlightIdentity && seenFlightSigs.has(flightSig)) continue;
+
+      if (fl.id) seenFlightIds.add(fl.id);
+      if (hasFlightIdentity) seenFlightSigs.add(flightSig);
+
+      if ((fl.transitType || 'flight') === 'flight' && fl.isConnecting && Array.isArray(fl.connectingLegs) && fl.connectingLegs.length > 0) {
+        const seenLegIds = new Set<string>();
+        const seenLegSigs = new Set<string>();
+        const leg1Sig = `${(fl.airline || '').trim().toLowerCase()}|${(fl.flightNumber || '').trim().toLowerCase()}|${(fl.departureCity || '').trim().toLowerCase()}|${(fl.departureTime || '').trim().toLowerCase()}`;
+        if (fl.flightNumber?.trim() || fl.departureTime?.trim()) {
+          seenLegSigs.add(leg1Sig);
+        }
+
+        const uniqueLegs = fl.connectingLegs.filter((leg) => {
+          if (!leg) return false;
+          if (leg.id && seenLegIds.has(leg.id)) return false;
+
+          const hasLegIdentity = Boolean(leg.flightNumber?.trim() || leg.layoverCity?.trim() || leg.departureTime?.trim());
+          const legSig = `${(leg.airline || fl.airline || '').trim().toLowerCase()}|${(leg.flightNumber || '').trim().toLowerCase()}|${(leg.layoverCity || '').trim().toLowerCase()}|${(leg.departureTime || '').trim().toLowerCase()}`;
+          if (hasLegIdentity && seenLegSigs.has(legSig)) return false;
+
+          if (leg.id) seenLegIds.add(leg.id);
+          if (hasLegIdentity) seenLegSigs.add(legSig);
+          return true;
+        });
+
+        result.push({
+          ...fl,
+          connectingLegs: uniqueLegs,
+          isConnecting: uniqueLegs.length > 0
+        });
+      } else {
+        result.push(fl);
+      }
+    }
+
+    return result;
+  }, [itinerary.flightBookings?.flights]);
+
+  const paxDisplay = React.useMemo(() => {
+    const adults = typeof itinerary.adults === 'number' && itinerary.adults > 0 ? itinerary.adults : 1;
+    const children = typeof itinerary.children === 'number' && itinerary.children >= 0
+      ? itinerary.children
+      : (Array.isArray(itinerary.childrenDetails) ? itinerary.childrenDetails.length : 0);
+    const computedTotal = adults + children;
+    const totalPax = typeof itinerary.totalPax === 'number' && itinerary.totalPax >= computedTotal
+      ? itinerary.totalPax
+      : computedTotal;
+
+    let computedBreakdown = `${adults} ${adults === 1 ? 'Adult' : 'Adults'}`;
+    if (children > 0) {
+      const details = Array.isArray(itinerary.childrenDetails) ? itinerary.childrenDetails.slice(0, children) : [];
+      const ageLabels = details
+        .filter((c) => c !== null && c !== undefined && typeof c.age === 'number')
+        .map((c) => (c.age > 0 ? `Age ${c.age}` : 'Infant'));
+      const agesText = ageLabels.length > 0 ? ` (${ageLabels.join(', ')})` : '';
+      computedBreakdown += ` + ${children} ${children === 1 ? 'Child' : 'Children'}${agesText}`;
+    }
+
+    const summary =
+      itinerary.paxSummary && itinerary.paxSummary.trim() && (children === 0 || /child/i.test(itinerary.paxSummary))
+        ? itinerary.paxSummary.trim()
+        : computedBreakdown;
+
+    return { totalPax, summary };
+  }, [itinerary.adults, itinerary.children, itinerary.childrenDetails, itinerary.totalPax, itinerary.paxSummary]);
+
   // Show booking creation modal once if no booking exists for this voucher yet
   useEffect(() => {
     const existing = getOperationalBookingByVoucherNo(voucherReference);
@@ -261,7 +341,7 @@ export default function TravelVoucherView({
                     <strong>Dates:</strong> {itinerary.datesNotConfirmed ? 'To Be Confirmed' : `${formatDateDMY(itinerary.startDate)} to ${formatDateDMY(itinerary.endDate)} (${itinerary.durationText})`}
                   </div>
                   <div className="text-slate-600 text-[11px]">
-                    <strong>Guests:</strong> {itinerary.paxSummary}
+                    <strong>Guests:</strong> {paxDisplay.totalPax} Pax · {paxDisplay.summary}
                   </div>
                   <div className="text-slate-900 font-semibold flex items-center gap-1 text-[11px]">
                     <Car className="w-3 h-3 text-amber-600" />
@@ -272,12 +352,12 @@ export default function TravelVoucherView({
               </div>
 
               {/* Confirmed Travel Tickets & Sector Logistics (if transit booked by us) */}
-              {(itinerary.flightBookings?.flightsBookedByUs || itinerary.flightBookings?.railwayBookedByUs || itinerary.flightBookings?.busBookedByUs) && itinerary.flightBookings.flights?.length > 0 && (
+              {(itinerary.flightBookings?.flightsBookedByUs || itinerary.flightBookings?.railwayBookedByUs || itinerary.flightBookings?.busBookedByUs || itinerary.flightBookings?.outboundBookedByUs) && deduplicatedFlights.length > 0 && (
                 <div className="space-y-1.5">
                   <h3 className="text-[11px] font-bold text-sky-950 uppercase tracking-wider flex items-center gap-1.5">
-                    {itinerary.flightBookings.flightsBookedByUs && <Plane className="w-3.5 h-3.5 text-sky-600" />}
-                    {itinerary.flightBookings.railwayBookedByUs && <Train className="w-3.5 h-3.5 text-emerald-600" />}
-                    {itinerary.flightBookings.busBookedByUs && <Bus className="w-3.5 h-3.5 text-amber-600" />}
+                    {itinerary.flightBookings?.flightsBookedByUs && <Plane className="w-3.5 h-3.5 text-sky-600" />}
+                    {itinerary.flightBookings?.railwayBookedByUs && <Train className="w-3.5 h-3.5 text-emerald-600" />}
+                    {itinerary.flightBookings?.busBookedByUs && <Bus className="w-3.5 h-3.5 text-amber-600" />}
                     {getTransitHeaderTitle(itinerary.flightBookings)}
                   </h3>
                   <div className="rounded-lg border border-sky-200 overflow-x-auto shadow-2xs">
@@ -293,7 +373,7 @@ export default function TravelVoucherView({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-sky-100 text-slate-700 text-[10px] bg-sky-50/20">
-                        {itinerary.flightBookings.flights.map((fl) => {
+                        {deduplicatedFlights.map((fl) => {
                           const mode = fl.transitType || 'flight';
                           const cleanSector = cleanTransitText(fl.sectorTitle);
                           const hasConnectingLegs =
