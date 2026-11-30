@@ -7503,6 +7503,10 @@ export default function ItineraryBuilder({
                               <select
                                 value={day.hotel?.hotelId || ''}
                                 onChange={(e) => {
+                                  if (!e.target.value) {
+                                    handleUpdateDayField(dayIndex, 'hotel', undefined);
+                                    return;
+                                  }
                                   const selectedHotel = hotels.find(h => h.id === e.target.value);
                                   if (selectedHotel) {
                                     handleUpdateDayField(dayIndex, 'hotel', {
@@ -7535,6 +7539,29 @@ export default function ItineraryBuilder({
                                   ))}
                                 </optgroup>
                               </select>
+
+                              <input
+                                type="text"
+                                value={day.hotel?.name || ''}
+                                onChange={(e) => {
+                                  const nameVal = e.target.value;
+                                  if (!nameVal.trim() && !day.hotel?.hotelId) {
+                                    handleUpdateDayField(dayIndex, 'hotel', undefined);
+                                  } else {
+                                    handleUpdateDayField(dayIndex, 'hotel', {
+                                      ...(day.hotel || {
+                                        city: day.overnightLocation,
+                                        roomCategory: 'Deluxe Room',
+                                        mealPlan: 'Breakfast Included (CP)',
+                                        starCategory: 4
+                                      }),
+                                      name: nameVal
+                                    });
+                                  }
+                                }}
+                                placeholder={`Or type custom hotel name in ${day.overnightLocation}...`}
+                                className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-medium text-slate-800 focus:outline-none focus:border-indigo-400"
+                              />
 
                               {day.hotel && (
                                 <div className="grid grid-cols-2 gap-2 text-xs">

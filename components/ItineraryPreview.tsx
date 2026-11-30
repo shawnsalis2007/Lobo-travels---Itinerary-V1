@@ -95,16 +95,19 @@ export default function ItineraryPreview({
     if (eligibleDays.length === 0) return false;
 
     const hasExplicitHotel = eligibleDays.some(day =>
-      Boolean(day.hotel?.name?.trim() || day.hotel?.hotelId?.trim()) ||
+      Boolean(
+        day.hotel &&
+        (day.hotel.name?.trim() || day.hotel.hotelId?.trim() || day.hotel.roomCategory?.trim() || day.hotel.city?.trim())
+      ) ||
       Boolean(
         day.hotelTiers?.threeStar?.name?.trim() || day.hotelTiers?.threeStar?.hotelId?.trim() ||
         day.hotelTiers?.fourStar?.name?.trim() || day.hotelTiers?.fourStar?.hotelId?.trim() ||
         day.hotelTiers?.fiveStar?.name?.trim() || day.hotelTiers?.fiveStar?.hotelId?.trim()
       ) ||
       Boolean(
-        day.categoryWiseHotels?.threeStar?.some(h => h?.name?.trim() || h?.hotelId?.trim()) ||
-        day.categoryWiseHotels?.fourStar?.some(h => h?.name?.trim() || h?.hotelId?.trim()) ||
-        day.categoryWiseHotels?.fiveStar?.some(h => h?.name?.trim() || h?.hotelId?.trim())
+        day.categoryWiseHotels?.threeStar?.some(h => h?.name?.trim() || h?.hotelId?.trim() || h?.roomCategory?.trim()) ||
+        day.categoryWiseHotels?.fourStar?.some(h => h?.name?.trim() || h?.hotelId?.trim() || h?.roomCategory?.trim()) ||
+        day.categoryWiseHotels?.fiveStar?.some(h => h?.name?.trim() || h?.hotelId?.trim() || h?.roomCategory?.trim())
       )
     );
 
@@ -1117,434 +1120,477 @@ export default function ItineraryPreview({
           {/* ===================================================================== */}
           <div 
             className="proposal-section pdf-page cover-page bg-white text-[#151521] border border-slate-200 relative font-sans flex flex-col justify-between"
-            style={{ width: '794px', minWidth: '794px', minHeight: '1123px', padding: '40px 48px 44px 48px', boxSizing: 'border-box' }}
+            style={{ width: '794px', minWidth: '794px', minHeight: '1123px', padding: '32px 44px 36px 44px', boxSizing: 'border-box' }}
           >
-            <div>
-              {/* Header */}
-              <div className="flex items-center justify-between border-b-2 border-[#151521] pb-4 mb-5">
-                <div className="flex items-center gap-3">
-                  <div className="h-12 w-12 rounded-lg overflow-hidden flex items-center justify-center p-1 bg-slate-50 border border-slate-200">
-                    <img 
-                      src={settings?.logoUrl || '/logo.png'} 
-                      alt={settings?.companyName || "Lobo's Travel Wizard"} 
-                      className="h-full w-full object-contain"
-                    />
+            {(() => {
+              const hasTransitSection = Boolean(
+                (itinerary.flightBookings?.flightsBookedByUs ||
+                  itinerary.flightBookings?.railwayBookedByUs ||
+                  itinerary.flightBookings?.busBookedByUs ||
+                  itinerary.flightBookings?.outboundBookedByUs) &&
+                deduplicatedFlights.length > 0
+              );
+              const totalConnectingLegs = hasTransitSection
+                ? deduplicatedFlights.reduce(
+                    (sum, fl) =>
+                      sum +
+                      ((fl.transitType || 'flight') === 'flight' &&
+                      fl.isConnecting &&
+                      Array.isArray(fl.connectingLegs)
+                        ? fl.connectingLegs.length
+                        : 0),
+                    0
+                  )
+                : 0;
+              const connectingCards = hasTransitSection
+                ? deduplicatedFlights.filter(
+                    (fl) =>
+                      (fl.transitType || 'flight') === 'flight' &&
+                      fl.isConnecting &&
+                      Array.isArray(fl.connectingLegs) &&
+                      fl.connectingLegs.length > 0
+                  ).length
+                : 0;
+              const directCards = hasTransitSection ? deduplicatedFlights.length - connectingCards : 0;
+              const flightRowsCount = connectingCards + Math.ceil(directCards / 2);
+
+              const heroHeightClass = !hasTransitSection
+                ? 'h-[320px] max-h-[340px]'
+                : totalConnectingLegs === 0 && flightRowsCount <= 1
+                ? 'h-[235px] max-h-[260px]'
+                : totalConnectingLegs <= 2 && flightRowsCount <= 2
+                ? 'h-[170px] max-h-[200px]'
+                : 'h-[135px] max-h-[160px]';
+
+              return (
+                <div className="space-y-3">
+                  {/* Header */}
+                  <div className="flex items-center justify-between border-b-2 border-[#151521] pb-3 mb-2">
+                    <div className="flex items-center gap-3">
+                      <div className="h-11 w-11 rounded-lg overflow-hidden flex items-center justify-center p-1 bg-slate-50 border border-slate-200">
+                        <img 
+                          src={settings?.logoUrl || '/logo.png'} 
+                          alt={settings?.companyName || "Lobo's Travel Wizard"} 
+                          className="h-full w-full object-contain"
+                        />
+                      </div>
+                      <div>
+                        <h2 className="text-lg font-black tracking-tight text-[#151521]">
+                          {(settings?.companyName || "LOBO'S TRAVEL WIZARD").toUpperCase()}
+                        </h2>
+                        <p className="text-[10px] text-[#9899A1] font-medium tracking-wide">
+                          {settings?.tagline || ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="text-right">
+                      <div className="text-[9px] uppercase font-bold tracking-widest text-[#9899A1]">
+                        Itinerary Proposal Reference
+                      </div>
+                      <div className="font-mono text-sm font-black text-[#26214F]">
+                        {itinerary.referenceNumber}
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <h2 className="text-lg font-black tracking-tight text-[#151521]">
-                      {(settings?.companyName || "LOBO'S TRAVEL WIZARD").toUpperCase()}
-                    </h2>
-                    <p className="text-[10px] text-[#9899A1] font-medium tracking-wide">
-                      {settings?.tagline || ''}
+
+                  {/* Tour Titles */}
+                  <div className="space-y-1">
+                    <div className="inline-block px-2.5 py-0.5 rounded bg-[#26214F] text-amber-300 font-bold text-[10px] uppercase tracking-widest">
+                      Custom Tailored Itinerary
+                    </div>
+
+                    {isInlineEditMode ? (
+                      <input
+                        type="text"
+                        value={itinerary.tourName}
+                        onChange={(e) => updateField('tourName', e.target.value)}
+                        className="text-2xl font-black text-[#151521] tracking-tight border-b-2 border-amber-500 w-full bg-amber-50 px-2 py-1"
+                      />
+                    ) : (
+                      <h1 className="text-2xl font-black text-[#151521] tracking-tight leading-tight">
+                        {itinerary.tourName.toUpperCase()}
+                      </h1>
+                    )}
+
+                    <p className="text-xs font-semibold tracking-wider text-[#26214F] uppercase">
+                      {routeSubtitle}
                     </p>
                   </div>
-                </div>
 
-                <div className="text-right">
-                  <div className="text-[9px] uppercase font-bold tracking-widest text-[#9899A1]">
-                    Itinerary Proposal Reference
-                  </div>
-                  <div className="font-mono text-sm font-black text-[#26214F]">
-                    {itinerary.referenceNumber}
-                  </div>
-                </div>
-              </div>
-
-              {/* Tour Titles */}
-              <div className="space-y-1.5 mb-4">
-                <div className="inline-block px-2.5 py-0.5 rounded bg-[#26214F] text-amber-300 font-bold text-[10px] uppercase tracking-widest">
-                  Custom Tailored Itinerary
-                </div>
-
-                {isInlineEditMode ? (
-                  <input
-                    type="text"
-                    value={itinerary.tourName}
-                    onChange={(e) => updateField('tourName', e.target.value)}
-                    className="text-2xl font-black text-[#151521] tracking-tight border-b-2 border-amber-500 w-full bg-amber-50 px-2 py-1"
-                  />
-                ) : (
-                  <h1 className="text-2xl font-black text-[#151521] tracking-tight leading-tight">
-                    {itinerary.tourName.toUpperCase()}
-                  </h1>
-                )}
-
-                <p className="text-xs font-semibold tracking-wider text-[#26214F] uppercase">
-                  {routeSubtitle}
-                </p>
-              </div>
-
-              {/* Key Facts / Client Header Summary Grid */}
-              <div className="grid grid-cols-4 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs mb-3">
-                <div>
-                  <span className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold block mb-0.5">
-                    Prepared For
-                  </span>
-                  {isInlineEditMode ? (
-                    <div className="space-y-1">
-                      <input
-                        type="text"
-                        value={itinerary.clientName}
-                        onChange={(e) => updateField('clientName', e.target.value)}
-                        placeholder="Client Name"
-                        className="w-full text-xs font-bold text-slate-900 border-b border-amber-500 bg-amber-50 px-1 py-0.5"
-                      />
-                      <input
-                        type="text"
-                        value={itinerary.clientPhone}
-                        onChange={(e) => updateField('clientPhone', e.target.value)}
-                        placeholder="Phone Number"
-                        className="w-full text-[10px] text-slate-700 border-b border-amber-500 bg-amber-50 px-1 py-0.5"
-                      />
-                      <input
-                        type="text"
-                        value={itinerary.clientEmail || ''}
-                        onChange={(e) => updateField('clientEmail', e.target.value)}
-                        placeholder="Email ID"
-                        className="w-full text-[10px] text-slate-700 border-b border-amber-500 bg-amber-50 px-1 py-0.5"
-                      />
-                    </div>
-                  ) : (
-                    <div>
-                      <div className="font-bold text-slate-900 truncate">
-                        {itinerary.clientName || 'Valued Guests'}
+                  {/* Top Hero / Destination Photo with Dynamic Height */}
+                  <div className={`rounded-xl overflow-hidden shadow-md border border-slate-200 relative group ${heroHeightClass}`}>
+                    <SafeImage src={smartCoverImage} alt={itinerary.tourName || "Tour Destination"} className="w-full h-full object-cover" />
+                    {isInlineEditMode && (
+                      <div className="absolute bottom-2 right-2 bg-slate-900/90 backdrop-blur-xs text-white text-[10px] px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 shadow-md border border-slate-700">
+                        <span className="font-semibold text-amber-300">Cover URL:</span>
+                        <input
+                          type="text"
+                          value={itinerary.coverImage || ''}
+                          onChange={(e) => updateField('coverImage', e.target.value)}
+                          placeholder="Paste custom cover image link"
+                          className="text-[10px] bg-slate-800 text-white border border-slate-600 rounded px-1.5 py-0.5 w-52 focus:outline-hidden focus:border-amber-400"
+                        />
                       </div>
-                      {itinerary.clientPhone && (
-                        <div className="text-[10px] text-slate-600 font-medium flex items-center gap-1 mt-0.5 truncate" title={itinerary.clientPhone}>
-                          <Phone className="w-2.5 h-2.5 text-slate-400 flex-shrink-0" />
-                          <span>{itinerary.clientPhone}</span>
-                        </div>
-                      )}
-                      {itinerary.clientEmail && (
-                        <div className="text-[10px] text-slate-600 font-medium flex items-center gap-1 mt-0.5 truncate" title={itinerary.clientEmail}>
-                          <Mail className="w-2.5 h-2.5 text-slate-400 flex-shrink-0" />
-                          <span>{itinerary.clientEmail}</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <span className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold block mb-0.5">
-                    Travel Dates
-                  </span>
-                  {isInlineEditMode ? (
-                    <div className="space-y-1">
-                      <input
-                        type="date"
-                        value={itinerary.startDate || ''}
-                        onChange={(e) => updateField('startDate', e.target.value)}
-                        className="w-full text-[10px] font-bold text-slate-900 border-b border-amber-500 bg-amber-50 px-1 py-0.5"
-                      />
-                      <input
-                        type="date"
-                        value={itinerary.endDate || ''}
-                        onChange={(e) => updateField('endDate', e.target.value)}
-                        className="w-full text-[10px] font-bold text-slate-900 border-b border-amber-500 bg-amber-50 px-1 py-0.5"
-                      />
-                    </div>
-                  ) : (
-                    <div className="font-bold text-slate-900">
-                      {itinerary.datesNotConfirmed
-                        ? 'To Be Confirmed'
-                        : `${formatDateDMY(itinerary.startDate)} to ${formatDateDMY(itinerary.endDate)}`}
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <span className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold block mb-0.5">
-                    Duration
-                  </span>
-                  <div className="font-bold text-slate-900">
-                    {itinerary.durationText}
-                  </div>
-                </div>
-
-                <div>
-                  <span className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold block mb-0.5">
-                    Vehicle Standard
-                  </span>
-                  {isInlineEditMode ? (
-                    <input
-                      type="text"
-                      value={itinerary.vehicleDisplay || ''}
-                      onChange={(e) => updateField('vehicleDisplay', e.target.value)}
-                      placeholder="Vehicle Standard"
-                      className="w-full text-xs font-bold text-slate-900 border-b border-amber-500 bg-amber-50 px-1 py-0.5"
-                    />
-                  ) : (
-                    <div
-                      className="font-bold text-slate-900 line-clamp-2 leading-snug"
-                      title={itinerary.vehicleDisplay || (itinerary.vehicleBrand === 'Vehicle Not Selected Yet' ? 'Vehicle Not Selected Yet' : `${itinerary.vehicleBrand} ${itinerary.vehicleModel}`)}
-                    >
-                      {itinerary.vehicleDisplay?.trim() || (itinerary.vehicleBrand === 'Vehicle Not Selected Yet'
-                        ? 'Vehicle Not Selected Yet'
-                        : `${itinerary.vehicleBrand} ${itinerary.vehicleModel}`)}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Packs / Guests Summary (Positioned right under Client/Header summary) */}
-              <div className="flex flex-wrap items-center justify-between p-3 rounded-xl bg-[#151521] text-white text-xs gap-2 mb-3">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Users className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span className="font-bold text-amber-300">
-                    Total Guests: {paxDisplay.totalPax} Pax
-                  </span>
-                  <span className="text-slate-400">·</span>
-                  <span className="font-medium text-white">
-                    {paxDisplay.summary}
-                  </span>
-                </div>
-                {itinerary.hotelTiersEnabled && (
-                  <div className="flex items-center gap-1 bg-white/10 px-2 py-1 rounded-lg text-[10px]">
-                    <span className="text-slate-300">Quote Tier:</span>
-                    {(['3_star', '4_star', '5_star'] as HotelStarTier[]).filter(t => {
-                      const enabled = itinerary.enabledHotelTiers || { star3: true, star4: true, star5: true };
-                      if (t === '3_star') return enabled.star3 !== false;
-                      if (t === '4_star') return enabled.star4 !== false;
-                      if (t === '5_star') return enabled.star5 !== false;
-                      return true;
-                    }).map(t => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => handleSwitchTier(t)}
-                        className={`px-1.5 py-0.5 rounded font-bold transition ${
-                          (itinerary.selectedHotelTier || '4_star') === t
-                            ? 'bg-amber-400 text-slate-950 shadow-sm'
-                            : 'text-slate-300 hover:text-white'
-                        }`}
-                      >
-                        {t === '3_star' ? '3★' : t === '4_star' ? '4★' : '5★'}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Confirmed Travel Details & Tickets (Transit Logistics - Near Top Under Packs Summary) */}
-              {(itinerary.flightBookings?.flightsBookedByUs || itinerary.flightBookings?.railwayBookedByUs || itinerary.flightBookings?.busBookedByUs || itinerary.flightBookings?.outboundBookedByUs) && deduplicatedFlights.length > 0 && (
-                <div className="p-3 rounded-xl bg-gradient-to-br from-sky-50 to-indigo-50/60 border border-sky-200 text-xs space-y-2 mb-3.5">
-                  <div className="flex items-center justify-between border-b border-sky-200/80 pb-1.5">
-                    <span className="font-bold text-sky-950 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
-                      {itinerary.flightBookings?.flightsBookedByUs && <Plane className="w-3.5 h-3.5 text-sky-600" />}
-                      {itinerary.flightBookings?.railwayBookedByUs && <Train className="w-3.5 h-3.5 text-emerald-600" />}
-                      {itinerary.flightBookings?.busBookedByUs && <Bus className="w-3.5 h-3.5 text-amber-600" />}
-                      {getTransitHeaderTitle(itinerary.flightBookings)}
-                    </span>
-                    <span className="text-[10px] font-bold text-sky-800 bg-sky-200/60 px-2 py-0.5 rounded">
-                      Confirmed Tickets & Schedule
-                    </span>
+                    )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                    {deduplicatedFlights.map((fl) => {
-                      const mode = fl.transitType || 'flight';
-                      const cleanSector = cleanTransitText(fl.sectorTitle);
-                      const hasConnectingLegs =
-                        mode === 'flight' &&
-                        Boolean(fl.isConnecting) &&
-                        Array.isArray(fl.connectingLegs) &&
-                        fl.connectingLegs.length > 0;
-                      const connectingLegs = hasConnectingLegs ? fl.connectingLegs! : [];
-
-                      return (
-                        <div
-                          key={fl.id}
-                          className={`bg-white/95 p-2.5 rounded-lg border border-sky-100 shadow-2xs space-y-2 break-inside-avoid ${
-                            hasConnectingLegs ? 'sm:col-span-2' : ''
-                          }`}
-                        >
-                          {/* Top Header Row: Direction Badge, Airline + Flight Number (direct), and PNR */}
-                          <div className="space-y-1 border-b border-sky-100/80 pb-1.5">
-                            <div className="flex flex-wrap items-center justify-between gap-1.5">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded flex items-center gap-1 ${
-                                  fl.type === 'arrival' 
-                                    ? 'bg-indigo-100 text-indigo-800' 
-                                    : fl.type === 'departure' 
-                                    ? 'bg-sky-100 text-sky-800' 
-                                    : 'bg-purple-100 text-purple-800'
-                                }`}>
-                                  {mode === 'bus' ? <Bus className="w-2.5 h-2.5" /> : mode === 'train' ? <Train className="w-2.5 h-2.5" /> : <Plane className="w-2.5 h-2.5" />}
-                                  <span>
-                                    {cleanSector || (fl.type === 'arrival' 
-                                      ? (mode === 'bus' ? 'Inbound Bus' : mode === 'train' ? 'Inbound Train' : 'Inbound Flight')
-                                      : fl.type === 'departure' 
-                                      ? (mode === 'bus' ? 'Outbound Bus' : mode === 'train' ? 'Outbound Train' : 'Outbound Flight')
-                                      : (mode === 'bus' ? 'Inter-City Bus' : mode === 'train' ? 'Train Sector' : 'Domestic Sector'))}
-                                  </span>
-                                </span>
-                                {hasConnectingLegs && (
-                                  <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200/70">
-                                    Connecting · {connectingLegs.length} Stop{connectingLegs.length > 1 ? 's' : ''}
-                                  </span>
-                                )}
-                              </div>
-                              {fl.pnr && (
-                                <span className="font-mono text-[10px] font-bold text-slate-700">
-                                  {mode === 'bus' ? 'Ticket: ' : 'PNR: '}{fl.pnr}
-                                </span>
-                              )}
+                  {/* Grouped Client Summary, Packs/Guests & Flights Block */}
+                  <div className="space-y-2.5 break-inside-avoid">
+                    {/* Key Facts / Client Header Summary Grid */}
+                    <div className="grid grid-cols-4 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                      <div>
+                        <span className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold block mb-0.5">
+                          Prepared For
+                        </span>
+                        {isInlineEditMode ? (
+                          <div className="space-y-1">
+                            <input
+                              type="text"
+                              value={itinerary.clientName}
+                              onChange={(e) => updateField('clientName', e.target.value)}
+                              placeholder="Client Name"
+                              className="w-full text-xs font-bold text-slate-900 border-b border-amber-500 bg-amber-50 px-1 py-0.5"
+                            />
+                            <input
+                              type="text"
+                              value={itinerary.clientPhone}
+                              onChange={(e) => updateField('clientPhone', e.target.value)}
+                              placeholder="Phone Number"
+                              className="w-full text-[10px] text-slate-700 border-b border-amber-500 bg-amber-50 px-1 py-0.5"
+                            />
+                            <input
+                              type="text"
+                              value={itinerary.clientEmail || ''}
+                              onChange={(e) => updateField('clientEmail', e.target.value)}
+                              placeholder="Email ID"
+                              className="w-full text-[10px] text-slate-700 border-b border-amber-500 bg-amber-50 px-1 py-0.5"
+                            />
+                          </div>
+                        ) : (
+                          <div>
+                            <div className="font-bold text-slate-900 truncate">
+                              {itinerary.clientName || 'Valued Guests'}
                             </div>
-
-                            {/* For direct single-leg flights, show Airline & Flight Number right beneath the badge */}
-                            {!hasConnectingLegs && (
-                              <div className="flex items-center gap-1.5 text-[10.5px] text-slate-700">
-                                <strong className="text-slate-900">{fl.airline}</strong>
-                                {fl.flightNumber && (
-                                  <span className="font-mono font-bold text-sky-900">{fl.flightNumber}</span>
-                                )}
+                            {itinerary.clientPhone && (
+                              <div className="text-[10px] text-slate-600 font-medium flex items-center gap-1 mt-0.5 truncate" title={itinerary.clientPhone}>
+                                <Phone className="w-2.5 h-2.5 text-slate-400 flex-shrink-0" />
+                                <span>{itinerary.clientPhone}</span>
+                              </div>
+                            )}
+                            {itinerary.clientEmail && (
+                              <div className="text-[10px] text-slate-600 font-medium flex items-center gap-1 mt-0.5 truncate" title={itinerary.clientEmail}>
+                                <Mail className="w-2.5 h-2.5 text-slate-400 flex-shrink-0" />
+                                <span>{itinerary.clientEmail}</span>
                               </div>
                             )}
                           </div>
+                        )}
+                      </div>
 
-                          {!hasConnectingLegs ? (
-                            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 pt-0.5">
-                              {/* Departure Column: City on top, Time directly underneath */}
-                              <div className="min-w-0">
-                                <div className="font-bold text-slate-900 text-[11px] leading-tight break-words">
-                                  {fl.departureCity || 'Origin'}
-                                </div>
-                                <div className="text-[10px] font-semibold text-slate-600 mt-0.5">
-                                  {fl.departureTime || 'TBA'}
-                                </div>
-                              </div>
+                      <div>
+                        <span className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold block mb-0.5">
+                          Travel Dates
+                        </span>
+                        {isInlineEditMode ? (
+                          <div className="space-y-1">
+                            <input
+                              type="date"
+                              value={itinerary.startDate || ''}
+                              onChange={(e) => updateField('startDate', e.target.value)}
+                              className="w-full text-[10px] font-bold text-slate-900 border-b border-amber-500 bg-amber-50 px-1 py-0.5"
+                            />
+                            <input
+                              type="date"
+                              value={itinerary.endDate || ''}
+                              onChange={(e) => updateField('endDate', e.target.value)}
+                              className="w-full text-[10px] font-bold text-slate-900 border-b border-amber-500 bg-amber-50 px-1 py-0.5"
+                            />
+                          </div>
+                        ) : (
+                          <div className="font-bold text-slate-900">
+                            {itinerary.datesNotConfirmed
+                              ? 'To Be Confirmed'
+                              : `${formatDateDMY(itinerary.startDate)} to ${formatDateDMY(itinerary.endDate)}`}
+                          </div>
+                        )}
+                      </div>
 
-                              {/* Centered Right Arrow */}
-                              <span className="text-sky-600 font-bold text-xs px-1 text-center">➔</span>
+                      <div>
+                        <span className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold block mb-0.5">
+                          Duration
+                        </span>
+                        <div className="font-bold text-slate-900">
+                          {itinerary.durationText}
+                        </div>
+                      </div>
 
-                              {/* Arrival Column: Destination City on top, Time directly underneath */}
-                              <div className="min-w-0 text-right">
-                                <div className="font-bold text-slate-900 text-[11px] leading-tight break-words">
-                                  {fl.arrivalCity || 'Destination'}
-                                </div>
-                                <div className="text-[10px] font-semibold text-slate-600 mt-0.5">
-                                  {fl.arrivalTime || 'TBA'}
-                                </div>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="space-y-1.5">
-                              {/* Leg 1 Card (Rendered once, never repeated) */}
-                              <div className="bg-slate-50/90 px-2.5 py-1.5 rounded border border-slate-100 space-y-1">
-                                <div className="flex items-center justify-between text-[10px] text-slate-700 border-b border-slate-200/60 pb-1">
-                                  <span>
-                                    <span className="font-bold text-sky-800 mr-1">Leg 1:</span>
-                                    <strong className="text-slate-900">{fl.airline}</strong>{' '}
-                                    <span className="font-mono font-semibold text-sky-900">{fl.flightNumber}</span>
-                                  </span>
-                                  {fl.pnr && (
-                                    <span className="font-mono text-[9px] text-slate-500">PNR: {fl.pnr}</span>
+                      <div>
+                        <span className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold block mb-0.5">
+                          Vehicle Standard
+                        </span>
+                        {isInlineEditMode ? (
+                          <input
+                            type="text"
+                            value={itinerary.vehicleDisplay || ''}
+                            onChange={(e) => updateField('vehicleDisplay', e.target.value)}
+                            placeholder="Vehicle Standard"
+                            className="w-full text-xs font-bold text-slate-900 border-b border-amber-500 bg-amber-50 px-1 py-0.5"
+                          />
+                        ) : (
+                          <div
+                            className="font-bold text-slate-900 line-clamp-2 leading-snug"
+                            title={itinerary.vehicleDisplay || (itinerary.vehicleBrand === 'Vehicle Not Selected Yet' ? 'Vehicle Not Selected Yet' : `${itinerary.vehicleBrand} ${itinerary.vehicleModel}`)}
+                          >
+                            {itinerary.vehicleDisplay?.trim() || (itinerary.vehicleBrand === 'Vehicle Not Selected Yet'
+                              ? 'Vehicle Not Selected Yet'
+                              : `${itinerary.vehicleBrand} ${itinerary.vehicleModel}`)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Packs / Guests Summary */}
+                    <div className="flex flex-wrap items-center justify-between p-2.5 px-3.5 rounded-xl bg-[#151521] text-white text-xs gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Users className="w-4 h-4 text-amber-400 shrink-0" />
+                        <span className="font-bold text-amber-300">
+                          Total Guests: {paxDisplay.totalPax} Pax
+                        </span>
+                        <span className="text-slate-400">·</span>
+                        <span className="font-medium text-white">
+                          {paxDisplay.summary}
+                        </span>
+                      </div>
+                      {itinerary.hotelTiersEnabled && (
+                        <div className="flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded-lg text-[10px]">
+                          <span className="text-slate-300">Quote Tier:</span>
+                          {(['3_star', '4_star', '5_star'] as HotelStarTier[]).filter(t => {
+                            const enabled = itinerary.enabledHotelTiers || { star3: true, star4: true, star5: true };
+                            if (t === '3_star') return enabled.star3 !== false;
+                            if (t === '4_star') return enabled.star4 !== false;
+                            if (t === '5_star') return enabled.star5 !== false;
+                            return true;
+                          }).map(t => (
+                            <button
+                              key={t}
+                              type="button"
+                              onClick={() => handleSwitchTier(t)}
+                              className={`px-1.5 py-0.5 rounded font-bold transition ${
+                                (itinerary.selectedHotelTier || '4_star') === t
+                                  ? 'bg-amber-400 text-slate-950 shadow-sm'
+                                  : 'text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              {t === '3_star' ? '3★' : t === '4_star' ? '4★' : '5★'}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Confirmed Travel Details & Tickets (Flight Details grouped on Page 1) */}
+                    {hasTransitSection && (
+                      <div className="p-3 rounded-xl bg-gradient-to-br from-sky-50 to-indigo-50/60 border border-sky-200 text-xs space-y-2">
+                        <div className="flex items-center justify-between border-b border-sky-200/80 pb-1.5">
+                          <span className="font-bold text-sky-950 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
+                            {itinerary.flightBookings?.flightsBookedByUs && <Plane className="w-3.5 h-3.5 text-sky-600" />}
+                            {itinerary.flightBookings?.railwayBookedByUs && <Train className="w-3.5 h-3.5 text-emerald-600" />}
+                            {itinerary.flightBookings?.busBookedByUs && <Bus className="w-3.5 h-3.5 text-amber-600" />}
+                            {getTransitHeaderTitle(itinerary.flightBookings)}
+                          </span>
+                          <span className="text-[10px] font-bold text-sky-800 bg-sky-200/60 px-2 py-0.5 rounded">
+                            Confirmed Tickets & Schedule
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                          {deduplicatedFlights.map((fl) => {
+                            const mode = fl.transitType || 'flight';
+                            const cleanSector = cleanTransitText(fl.sectorTitle);
+                            const hasConnectingLegs =
+                              mode === 'flight' &&
+                              Boolean(fl.isConnecting) &&
+                              Array.isArray(fl.connectingLegs) &&
+                              fl.connectingLegs.length > 0;
+                            const connectingLegs = hasConnectingLegs ? fl.connectingLegs! : [];
+
+                            return (
+                              <div
+                                key={fl.id}
+                                className={`bg-white/95 p-2 rounded-lg border border-sky-100 shadow-2xs space-y-1.5 break-inside-avoid ${
+                                  hasConnectingLegs ? 'sm:col-span-2' : ''
+                                }`}
+                              >
+                                {/* Top Header Row: Direction Badge, Airline + Flight Number (direct), and PNR */}
+                                <div className="space-y-1 border-b border-sky-100/80 pb-1">
+                                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded flex items-center gap-1 ${
+                                        fl.type === 'arrival' 
+                                          ? 'bg-indigo-100 text-indigo-800' 
+                                          : fl.type === 'departure' 
+                                          ? 'bg-sky-100 text-sky-800' 
+                                          : 'bg-purple-100 text-purple-800'
+                                      }`}>
+                                        {mode === 'bus' ? <Bus className="w-2.5 h-2.5" /> : mode === 'train' ? <Train className="w-2.5 h-2.5" /> : <Plane className="w-2.5 h-2.5" />}
+                                        <span>
+                                          {cleanSector || (fl.type === 'arrival' 
+                                            ? (mode === 'bus' ? 'Inbound Bus' : mode === 'train' ? 'Inbound Train' : 'Inbound Flight')
+                                            : fl.type === 'departure' 
+                                            ? (mode === 'bus' ? 'Outbound Bus' : mode === 'train' ? 'Outbound Train' : 'Outbound Flight')
+                                            : (mode === 'bus' ? 'Inter-City Bus' : mode === 'train' ? 'Train Sector' : 'Domestic Sector'))}
+                                        </span>
+                                      </span>
+                                      {hasConnectingLegs && (
+                                        <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200/70">
+                                          Connecting · {connectingLegs.length} Stop{connectingLegs.length > 1 ? 's' : ''}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {fl.pnr && (
+                                      <span className="font-mono text-[10px] font-bold text-slate-700">
+                                        {mode === 'bus' ? 'Ticket: ' : 'PNR: '}{fl.pnr}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {!hasConnectingLegs && (
+                                    <div className="flex items-center gap-1.5 text-[10.5px] text-slate-700">
+                                      <strong className="text-slate-900">{fl.airline}</strong>
+                                      {fl.flightNumber && (
+                                        <span className="font-mono font-bold text-sky-900">{fl.flightNumber}</span>
+                                      )}
+                                    </div>
                                   )}
                                 </div>
-                                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                                  <div className="min-w-0">
-                                    <div className="font-bold text-slate-900 text-[10.5px] leading-tight break-words">
-                                      {fl.departureCity || 'Origin'}
-                                    </div>
-                                    <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
-                                      {fl.departureTime || 'TBA'}
-                                    </div>
-                                  </div>
-                                  <span className="text-sky-600 font-bold text-xs px-1 text-center">➔</span>
-                                  <div className="min-w-0 text-right">
-                                    <div className="font-bold text-slate-900 text-[10.5px] leading-tight break-words">
-                                      {connectingLegs[0].layoverCity || 'Layover'}
-                                    </div>
-                                    <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
-                                      {connectingLegs[0].previousArrivalTime || 'TBA'}
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
 
-                              {connectingLegs.map((leg, legIdx) => {
-                                const isFinal = legIdx === connectingLegs.length - 1;
-                                const nextCity = isFinal ? fl.arrivalCity : connectingLegs[legIdx + 1]?.layoverCity;
-                                const nextArrivalTime = isFinal ? fl.arrivalTime : connectingLegs[legIdx + 1]?.previousArrivalTime;
-                                return (
-                                  <React.Fragment key={leg.id}>
-                                    <div className="flex items-center gap-1.5 text-[9.5px] font-semibold text-amber-800 bg-amber-50/90 px-2 py-0.5 rounded border border-amber-200/60">
-                                      <Clock className="w-2.5 h-2.5 text-amber-600 shrink-0" />
-                                      <span>
-                                        Layover in {leg.layoverCity || 'Connection Airport'}
-                                        {leg.layoverDuration ? ` (${leg.layoverDuration})` : ''}
-                                      </span>
+                                {!hasConnectingLegs ? (
+                                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 pt-0.5">
+                                    {/* Departure Column: City on top, Time directly underneath */}
+                                    <div className="min-w-0">
+                                      <div className="font-bold text-slate-900 text-[11px] leading-tight break-words">
+                                        {fl.departureCity || 'Origin'}
+                                      </div>
+                                      <div className="text-[10px] font-semibold text-slate-600 mt-0.5">
+                                        {fl.departureTime || 'TBA'}
+                                      </div>
                                     </div>
 
-                                    <div className="bg-sky-50/70 px-2.5 py-1.5 rounded border border-sky-100 space-y-1">
-                                      <div className="flex items-center justify-between text-[10px] text-slate-700 border-b border-sky-200/60 pb-1">
+                                    {/* Centered Right Arrow */}
+                                    <span className="text-sky-600 font-bold text-xs px-1 text-center">➔</span>
+
+                                    {/* Arrival Column: Destination City on top, Time directly underneath */}
+                                    <div className="min-w-0 text-right">
+                                      <div className="font-bold text-slate-900 text-[11px] leading-tight break-words">
+                                        {fl.arrivalCity || 'Destination'}
+                                      </div>
+                                      <div className="text-[10px] font-semibold text-slate-600 mt-0.5">
+                                        {fl.arrivalTime || 'TBA'}
+                                      </div>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="space-y-1">
+                                    {/* Leg 1 Card (Rendered once, never repeated) */}
+                                    <div className="bg-slate-50/90 px-2 py-1 rounded border border-slate-100 space-y-1">
+                                      <div className="flex items-center justify-between text-[10px] text-slate-700 border-b border-slate-200/60 pb-0.5">
                                         <span>
-                                          <span className="font-bold text-indigo-800 mr-1">Leg {legIdx + 2}:</span>
-                                          <strong className="text-slate-900">{leg.airline || fl.airline}</strong>{' '}
-                                          <span className="font-mono font-semibold text-indigo-900">{leg.flightNumber || ''}</span>
+                                          <span className="font-bold text-sky-800 mr-1">Leg 1:</span>
+                                          <strong className="text-slate-900">{fl.airline}</strong>{' '}
+                                          <span className="font-mono font-semibold text-sky-900">{fl.flightNumber}</span>
                                         </span>
-                                        {leg.pnr && leg.pnr !== fl.pnr && (
-                                          <span className="font-mono text-[9px] text-slate-500">PNR: {leg.pnr}</span>
+                                        {fl.pnr && (
+                                          <span className="font-mono text-[9px] text-slate-500">PNR: {fl.pnr}</span>
                                         )}
                                       </div>
                                       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                                         <div className="min-w-0">
                                           <div className="font-bold text-slate-900 text-[10.5px] leading-tight break-words">
-                                            {leg.layoverCity || 'Layover'}
+                                            {fl.departureCity || 'Origin'}
                                           </div>
                                           <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
-                                            {leg.departureTime || 'TBA'}
+                                            {fl.departureTime || 'TBA'}
                                           </div>
                                         </div>
                                         <span className="text-sky-600 font-bold text-xs px-1 text-center">➔</span>
                                         <div className="min-w-0 text-right">
                                           <div className="font-bold text-slate-900 text-[10.5px] leading-tight break-words">
-                                            {nextCity || 'Destination'}
+                                            {connectingLegs[0].layoverCity || 'Layover'}
                                           </div>
                                           <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
-                                            {nextArrivalTime || 'TBA'}
+                                            {connectingLegs[0].previousArrivalTime || 'TBA'}
                                           </div>
                                         </div>
                                       </div>
                                     </div>
-                                  </React.Fragment>
-                                );
-                              })}
-                            </div>
-                          )}
 
-                          {fl.baggage && (
-                            <div className="text-[9px] text-slate-400">
-                              {mode === 'bus' ? 'Coach / Bags: ' : mode === 'train' ? 'Class: ' : 'Baggage: '}{fl.baggage}
-                            </div>
-                          )}
+                                    {connectingLegs.map((leg, legIdx) => {
+                                      const isFinal = legIdx === connectingLegs.length - 1;
+                                      const nextCity = isFinal ? fl.arrivalCity : connectingLegs[legIdx + 1]?.layoverCity;
+                                      const nextArrivalTime = isFinal ? fl.arrivalTime : connectingLegs[legIdx + 1]?.previousArrivalTime;
+                                      return (
+                                        <React.Fragment key={leg.id}>
+                                          <div className="flex items-center gap-1.5 text-[9.5px] font-semibold text-amber-800 bg-amber-50/90 px-2 py-0.5 rounded border border-amber-200/60">
+                                            <Clock className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+                                            <span>
+                                              Layover in {leg.layoverCity || 'Connection Airport'}
+                                              {leg.layoverDuration ? ` (${leg.layoverDuration})` : ''}
+                                            </span>
+                                          </div>
+
+                                          <div className="bg-sky-50/70 px-2 py-1 rounded border border-sky-100 space-y-1">
+                                            <div className="flex items-center justify-between text-[10px] text-slate-700 border-b border-sky-200/60 pb-0.5">
+                                              <span>
+                                                <span className="font-bold text-indigo-800 mr-1">Leg {legIdx + 2}:</span>
+                                                <strong className="text-slate-900">{leg.airline || fl.airline}</strong>{' '}
+                                                <span className="font-mono font-semibold text-indigo-900">{leg.flightNumber || ''}</span>
+                                              </span>
+                                              {leg.pnr && leg.pnr !== fl.pnr && (
+                                                <span className="font-mono text-[9px] text-slate-500">PNR: {leg.pnr}</span>
+                                              )}
+                                            </div>
+                                            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                                              <div className="min-w-0">
+                                                <div className="font-bold text-slate-900 text-[10.5px] leading-tight break-words">
+                                                  {leg.layoverCity || 'Layover'}
+                                                </div>
+                                                <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
+                                                  {leg.departureTime || 'TBA'}
+                                                </div>
+                                              </div>
+                                              <span className="text-sky-600 font-bold text-xs px-1 text-center">➔</span>
+                                              <div className="min-w-0 text-right">
+                                                <div className="font-bold text-slate-900 text-[10.5px] leading-tight break-words">
+                                                  {nextCity || 'Destination'}
+                                                </div>
+                                                <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
+                                                  {nextArrivalTime || 'TBA'}
+                                                </div>
+                                              </div>
+                                            </div>
+                                          </div>
+                                        </React.Fragment>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+
+                                {fl.baggage && (
+                                  <div className="text-[9px] text-slate-400">
+                                    {mode === 'bus' ? 'Coach / Bags: ' : mode === 'train' ? 'Class: ' : 'Baggage: '}{fl.baggage}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
-                      );
-                    })}
+                      </div>
+                    )}
                   </div>
                 </div>
-              )}
-
-              {/* Cover Hero Image - Dynamically selected from tour sights or starting destination */}
-              <div className={`rounded-xl overflow-hidden shadow-md border border-slate-200 mb-3 relative group ${
-                (itinerary.flightBookings?.flightsBookedByUs || itinerary.flightBookings?.railwayBookedByUs || itinerary.flightBookings?.busBookedByUs || itinerary.flightBookings?.outboundBookedByUs) && deduplicatedFlights.length ? 'h-56' : 'h-72'
-              }`}>
-                <SafeImage src={smartCoverImage} alt={itinerary.tourName || "Tour Destination"} className="w-full h-full object-cover" />
-                {isInlineEditMode && (
-                  <div className="absolute bottom-2 right-2 bg-slate-900/90 backdrop-blur-xs text-white text-[10px] px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 shadow-md border border-slate-700">
-                    <span className="font-semibold text-amber-300">Cover URL:</span>
-                    <input
-                      type="text"
-                      value={itinerary.coverImage || ''}
-                      onChange={(e) => updateField('coverImage', e.target.value)}
-                      placeholder="Paste custom cover image link"
-                      className="text-[10px] bg-slate-800 text-white border border-slate-600 rounded px-1.5 py-0.5 w-52 focus:outline-hidden focus:border-amber-400"
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
+              );
+            })()}
 
             {/* Pinned Page 1 Footer (Screen Preview Only) */}
             <div className="proposal-inner-footer pt-3 border-t border-slate-200 flex items-center justify-between text-[10px] text-slate-500 shrink-0 mt-auto print:hidden">
@@ -2085,7 +2131,7 @@ export default function ItineraryPreview({
 
                   {itinerary.hotelTiersEnabled && hotelMatrixView === 'matrix' ? (
                     /* Multi-Tier Side-by-Side Matrix Table */
-                    <div className="rounded-lg border border-slate-200 overflow-hidden">
+                    <div className="rounded-lg border border-slate-200 overflow-x-auto print:overflow-visible">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-[#151521] text-amber-300 font-semibold text-[11px]">
                           <tr>
@@ -2123,7 +2169,7 @@ export default function ItineraryPreview({
                               : (day.hotelTiers?.fiveStar ? [day.hotelTiers.fiveStar] : []);
 
                             return (
-                              <tr key={day.id} className="hover:bg-slate-50/50">
+                              <tr key={day.id} className="hover:bg-slate-50/50 break-inside-avoid">
                                 <td className="py-1.5 px-2.5 font-semibold text-slate-900 whitespace-nowrap">
                                   <div>Day {day.dayNumber}</div>
                                   {!itinerary.datesNotConfirmed && itinerary.startDate && (
@@ -2220,7 +2266,7 @@ export default function ItineraryPreview({
                     </div>
                   ) : (
                     /* Standard / Single-Tier Accommodations Table */
-                    <div className="rounded-lg border border-slate-200 overflow-hidden">
+                    <div className="rounded-lg border border-slate-200 overflow-x-auto print:overflow-visible">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-[#151521] text-amber-300 font-semibold text-[11px]">
                           <tr>
@@ -2239,7 +2285,7 @@ export default function ItineraryPreview({
                               : undefined;
                             const displayedHotel = (tierOption?.name?.trim() ? tierOption : null) || day.hotel || tierOption;
                             return (
-                              <tr key={day.id} className="hover:bg-slate-50/50">
+                              <tr key={day.id} className="hover:bg-slate-50/50 break-inside-avoid">
                                 <td className="py-1.5 px-3 font-semibold text-slate-900 whitespace-nowrap">
                                   <div>Day {day.dayNumber}</div>
                                   {!itinerary.datesNotConfirmed && itinerary.startDate && (
