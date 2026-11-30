@@ -280,8 +280,8 @@ export default function TravelVoucherView({
                     {itinerary.flightBookings.busBookedByUs && <Bus className="w-3.5 h-3.5 text-amber-600" />}
                     {getTransitHeaderTitle(itinerary.flightBookings)}
                   </h3>
-                  <div className="rounded-lg border border-sky-200 overflow-hidden shadow-2xs">
-                    <table className="w-full text-left text-xs">
+                  <div className="rounded-lg border border-sky-200 overflow-x-auto shadow-2xs">
+                    <table className="w-full text-left text-xs min-w-[600px]">
                       <thead className="bg-[#151521] text-sky-300 font-semibold text-[10px]">
                         <tr>
                           <th className="py-1.5 px-3">Sector</th>
@@ -296,30 +296,105 @@ export default function TravelVoucherView({
                         {itinerary.flightBookings.flights.map((fl) => {
                           const mode = fl.transitType || 'flight';
                           const cleanSector = cleanTransitText(fl.sectorTitle);
+                          const hasConnectingLegs =
+                            mode === 'flight' &&
+                            Boolean(fl.isConnecting) &&
+                            Array.isArray(fl.connectingLegs) &&
+                            fl.connectingLegs.length > 0;
+                          const connectingLegs = hasConnectingLegs ? fl.connectingLegs! : [];
+
+                          if (!hasConnectingLegs) {
+                            return (
+                              <tr key={fl.id} className="hover:bg-sky-50/50">
+                                <td className="py-1.5 px-3 font-semibold text-slate-900">
+                                  <span className="inline-flex items-center gap-1">
+                                    {mode === 'bus' ? <Bus className="w-3 h-3 text-amber-600" /> : mode === 'train' ? <Train className="w-3 h-3 text-emerald-600" /> : <Plane className="w-3 h-3 text-sky-600" />}
+                                    <span>{cleanSector || `${fl.departureCity} ➔ ${fl.arrivalCity}`}</span>
+                                  </span>
+                                </td>
+                                <td className="py-1.5 px-3 font-bold text-slate-900">
+                                  {fl.airline} {fl.flightNumber}
+                                </td>
+                                <td className="py-1.5 px-3 font-medium text-slate-800">
+                                  {fl.departureCity} ➔ {fl.arrivalCity}
+                                </td>
+                                <td className="py-1.5 px-3 text-slate-800 font-medium">
+                                  {fl.departureTime} – {fl.arrivalTime}
+                                </td>
+                                <td className="py-1.5 px-3 font-mono font-bold text-sky-900">
+                                  {fl.pnr || 'Confirmed'}
+                                </td>
+                                <td className="py-1.5 px-3 text-slate-500">
+                                  {fl.cabinClass ? `${fl.cabinClass} · ` : ''}{fl.baggage || 'Luggage Included'}
+                                </td>
+                              </tr>
+                            );
+                          }
+
                           return (
-                            <tr key={fl.id} className="hover:bg-sky-50/50">
-                              <td className="py-1.5 px-3 font-semibold text-slate-900">
-                                <span className="inline-flex items-center gap-1">
-                                  {mode === 'bus' ? <Bus className="w-3 h-3 text-amber-600" /> : mode === 'train' ? <Train className="w-3 h-3 text-emerald-600" /> : <Plane className="w-3 h-3 text-sky-600" />}
-                                  <span>{cleanSector || `${fl.departureCity} ➔ ${fl.arrivalCity}`}</span>
-                                </span>
-                              </td>
-                              <td className="py-1.5 px-3 font-bold text-slate-900">
-                                {fl.airline} {fl.flightNumber}
-                              </td>
-                              <td className="py-1.5 px-3 font-medium text-slate-800">
-                                {fl.departureCity} ➔ {fl.arrivalCity}
-                              </td>
-                              <td className="py-1.5 px-3 text-slate-800 font-medium">
-                                {fl.departureTime} – {fl.arrivalTime}
-                              </td>
-                              <td className="py-1.5 px-3 font-mono font-bold text-sky-900">
-                                {fl.pnr || 'Confirmed'}
-                              </td>
-                              <td className="py-1.5 px-3 text-slate-500">
-                                {fl.cabinClass ? `${fl.cabinClass} · ` : ''}{fl.baggage || 'Luggage Included'}
-                              </td>
-                            </tr>
+                            <React.Fragment key={fl.id}>
+                              <tr className="hover:bg-sky-50/50 align-top">
+                                <td className="py-1.5 px-3 font-semibold text-slate-900">
+                                  <div className="inline-flex items-center gap-1">
+                                    <Plane className="w-3 h-3 text-sky-600 shrink-0" />
+                                    <span>{cleanSector || `${fl.departureCity} ➔ ${fl.arrivalCity}`}</span>
+                                  </div>
+                                  <div className="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                                    Connecting · {connectingLegs.length} Stop{connectingLegs.length > 1 ? 's' : ''}
+                                  </div>
+                                </td>
+                                <td className="py-1.5 px-3 text-slate-900 space-y-1">
+                                  <div className="font-bold">
+                                    <span className="text-[9px] text-sky-700 mr-1">L1:</span>
+                                    {fl.airline} {fl.flightNumber}
+                                  </div>
+                                  {connectingLegs.map((leg, lIdx) => (
+                                    <div key={leg.id} className="font-bold">
+                                      <span className="text-[9px] text-indigo-700 mr-1">L{lIdx + 2}:</span>
+                                      {leg.airline || fl.airline} {leg.flightNumber || ''}
+                                    </div>
+                                  ))}
+                                </td>
+                                <td className="py-1.5 px-3 font-medium text-slate-800 space-y-1">
+                                  <div>{fl.departureCity} ➔ {connectingLegs[0].layoverCity || 'Layover'}</div>
+                                  {connectingLegs.map((leg, lIdx) => {
+                                    const isFinal = lIdx === connectingLegs.length - 1;
+                                    const nextCity = isFinal ? fl.arrivalCity : connectingLegs[lIdx + 1]?.layoverCity;
+                                    return (
+                                      <div key={leg.id}>
+                                        <span className="text-amber-700 text-[9px] block">
+                                          Layover: {leg.layoverCity || 'TBA'}{leg.layoverDuration ? ` (${leg.layoverDuration})` : ''}
+                                        </span>
+                                        <span>{leg.layoverCity || 'Layover'} ➔ {nextCity || 'Destination'}</span>
+                                      </div>
+                                    );
+                                  })}
+                                </td>
+                                <td className="py-1.5 px-3 text-slate-800 font-medium space-y-1">
+                                  <div>{fl.departureTime || 'TBA'} – {connectingLegs[0].previousArrivalTime || 'TBA'}</div>
+                                  {connectingLegs.map((leg, lIdx) => {
+                                    const isFinal = lIdx === connectingLegs.length - 1;
+                                    const nextArr = isFinal ? fl.arrivalTime : connectingLegs[lIdx + 1]?.previousArrivalTime;
+                                    return (
+                                      <div key={leg.id} className="pt-2.5">
+                                        {leg.departureTime || 'TBA'} – {nextArr || 'TBA'}
+                                      </div>
+                                    );
+                                  })}
+                                </td>
+                                <td className="py-1.5 px-3 font-mono font-bold text-sky-900 space-y-1">
+                                  <div>{fl.pnr || 'Confirmed'}</div>
+                                  {connectingLegs.map((leg) => (
+                                    <div key={leg.id} className="text-[9.5px] text-slate-600">
+                                      {leg.pnr && leg.pnr !== fl.pnr ? leg.pnr : ''}
+                                    </div>
+                                  ))}
+                                </td>
+                                <td className="py-1.5 px-3 text-slate-500">
+                                  {fl.cabinClass ? `${fl.cabinClass} · ` : ''}{fl.baggage || 'Luggage Included'}
+                                </td>
+                              </tr>
+                            </React.Fragment>
                           );
                         })}
                       </tbody>

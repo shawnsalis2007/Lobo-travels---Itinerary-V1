@@ -230,6 +230,17 @@ export interface ItineraryDay {
   cities?: CitySightseeing[];
 }
 
+export interface ConnectingFlightLeg {
+  id: string;
+  layoverCity: string; // e.g. "Delhi (DEL T3)"
+  layoverDuration?: string; // e.g. "2h 15m"
+  previousArrivalTime?: string; // Preceding leg's arrival time at layover airport
+  airline?: string; // Connecting flight airline, e.g. "IndiGo"
+  flightNumber?: string; // Connecting flight number, e.g. "6E-512"
+  pnr?: string; // Optional separate PNR for connecting leg
+  departureTime?: string; // Onward departure time from layover airport
+}
+
 export interface BookedFlightInfo {
   id: string;
   type: 'arrival' | 'departure' | 'intercity';
@@ -247,6 +258,8 @@ export interface BookedFlightInfo {
   cabinClass?: string; // e.g. "Economy", "2AC", "AC Sleeper"
   baggage?: string; // e.g. "15 Kg Check-in + 7 Kg Cabin"
   notes?: string;
+  isConnecting?: boolean;
+  connectingLegs?: ConnectingFlightLeg[];
 }
 
 export interface TourFlightsBooking {

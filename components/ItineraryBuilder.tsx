@@ -68,6 +68,7 @@ import {
   InterCityToyTrainDetails,
   InterCitySeaplaneDetails,
   BookedFlightInfo,
+  ConnectingFlightLeg,
   HotelStarTier,
   HotelConfigMode,
   EnabledHotelTiers,
@@ -2103,6 +2104,71 @@ export default function ItineraryBuilder({
     handleToggleBookedByUs('flights', enabled);
   };
 
+  const getArrivalFlightNumberForSync = (fl: BookedFlightInfo): string => {
+    if (fl.transitType === 'flight' || !fl.transitType) {
+      if (fl.isConnecting && fl.connectingLegs && fl.connectingLegs.length > 0) {
+        const lastLeg = fl.connectingLegs[fl.connectingLegs.length - 1];
+        if (lastLeg.flightNumber?.trim()) {
+          return `${lastLeg.airline || fl.airline || ''} ${lastLeg.flightNumber}`.trim();
+        }
+      }
+    }
+    return `${fl.airline || ''} ${fl.flightNumber || ''}`.trim();
+  };
+
+  const syncFlightSectorToDays = (
+    days: ItineraryDay[],
+    targetFlight: BookedFlightInfo,
+    includeHotels?: boolean
+  ): ItineraryDay[] => {
+    const updatedDays = [...days];
+    const pointForTransit = (transit?: string) =>
+      transit === 'bus' ? 'Bus Terminal' : transit === 'train' ? 'Railway Station' : 'Airport';
+
+    if (targetFlight.type === 'departure' && updatedDays.length > 0) {
+      const depDayIdx = updatedDays.findIndex(d => d.departureDetails?.enabled);
+      const targetIdx = depDayIdx !== -1 ? depDayIdx : updatedDays.length - 1;
+      const lastDay = { ...updatedDays[targetIdx] };
+      const transitT = targetFlight.transitType || 'flight';
+      const currentDep = lastDay.departureDetails || { enabled: false, point: pointForTransit(transitT), transitType: transitT };
+      const flightNumStr = `${targetFlight.airline || ''} ${targetFlight.flightNumber || ''}`.trim();
+      lastDay.departureDetails = {
+        ...currentDep,
+        enabled: currentDep.enabled ?? false,
+        transitType: transitT,
+        point: currentDep.point || pointForTransit(transitT),
+        flightOrTrainNumber: flightNumStr || currentDep.flightOrTrainNumber || '',
+        departureTime: targetFlight.departureTime || currentDep.departureTime || '',
+        dropLocation: targetFlight.departureCity || currentDep.dropLocation || ''
+      };
+      if (lastDay.departureDetails.enabled) {
+        delete lastDay.hotel;
+        delete lastDay.hotelTiers;
+      }
+      const syncedDesc = syncDepartureDescription(lastDay.description || '', lastDay, targetIdx, updatedDays.length, includeHotels);
+      lastDay.description = ensureOvernightStayText(syncedDesc, lastDay);
+      updatedDays[targetIdx] = lastDay;
+    } else if (targetFlight.type === 'arrival' && updatedDays.length > 0) {
+      const day1 = { ...updatedDays[0] };
+      const transitT = targetFlight.transitType || 'flight';
+      const currentArr = day1.arrivalDetails || { enabled: true, point: pointForTransit(transitT), transitType: transitT };
+      const flightNumStr = getArrivalFlightNumberForSync(targetFlight);
+      day1.arrivalDetails = {
+        ...currentArr,
+        enabled: currentArr.enabled ?? true,
+        transitType: transitT,
+        point: currentArr.point || pointForTransit(transitT),
+        flightOrTrainNumber: flightNumStr || currentArr.flightOrTrainNumber || '',
+        arrivalTime: targetFlight.arrivalTime || currentArr.arrivalTime || '',
+        pickupLocation: targetFlight.arrivalCity || currentArr.pickupLocation || ''
+      };
+      const syncedDesc = syncArrivalDescription(day1.description || '', day1, 0, updatedDays.length, includeHotels);
+      day1.description = ensureOvernightStayText(syncedDesc, day1);
+      updatedDays[0] = day1;
+    }
+    return updatedDays;
+  };
+
   const handleUpdateFlightSector = (flightId: string, field: keyof BookedFlightInfo, value: any) => {
     setItinerary(prev => {
       if (!prev.flightBookings) return prev;
@@ -2111,6 +2177,10 @@ export default function ItineraryBuilder({
           const updated = { ...fl, [field]: value };
           if (field === 'transitType') {
             const tt = value as 'flight' | 'train' | 'bus';
+            if (tt !== 'flight') {
+              updated.isConnecting = false;
+              updated.connectingLegs = undefined;
+            }
             if (tt === 'train') {
               if (!updated.airline || /^(indigo|air\s*india|vistara|spicejet|akasa|zingbus)/i.test(updated.airline)) updated.airline = 'Vande Bharat Express';
               if (!updated.flightNumber || /^(6e|ai|uk|sg|dl-)/i.test(updated.flightNumber)) updated.flightNumber = '20171';
@@ -2133,55 +2203,146 @@ export default function ItineraryBuilder({
         return fl;
       });
 
-      // State sync: Return flight / transit details entered in form automatically populate/sync to Departure Day
-      let updatedDays = [...prev.days];
       const targetFlight = updatedFlights.find(fl => fl.id === flightId);
-      const pointForTransit = (transit?: string) =>
-        transit === 'bus' ? 'Bus Terminal' : transit === 'train' ? 'Railway Station' : 'Airport';
+      const updatedDays = targetFlight
+        ? syncFlightSectorToDays(prev.days, targetFlight, prev.includeHotels)
+        : prev.days;
 
-      if (targetFlight && targetFlight.type === 'departure' && updatedDays.length > 0) {
-        const depDayIdx = updatedDays.findIndex(d => d.departureDetails?.enabled);
-        const targetIdx = depDayIdx !== -1 ? depDayIdx : updatedDays.length - 1;
-        const lastDay = { ...updatedDays[targetIdx] };
-        const transitT = targetFlight.transitType || 'flight';
-        const currentDep = lastDay.departureDetails || { enabled: false, point: pointForTransit(transitT), transitType: transitT };
-        
-        const flightNumStr = `${targetFlight.airline || ''} ${targetFlight.flightNumber || ''}`.trim();
-        lastDay.departureDetails = {
-          ...currentDep,
-          enabled: currentDep.enabled ?? false,
-          transitType: transitT,
-          point: currentDep.point || pointForTransit(transitT),
-          flightOrTrainNumber: flightNumStr || currentDep.flightOrTrainNumber || '',
-          departureTime: targetFlight.departureTime || currentDep.departureTime || '',
-          dropLocation: targetFlight.departureCity || currentDep.dropLocation || ''
-        };
-        if (lastDay.departureDetails.enabled) {
-          // Disable/clear hotel on departure day
-          delete lastDay.hotel;
-          delete lastDay.hotelTiers;
+      return {
+        ...prev,
+        days: updatedDays,
+        flightBookings: {
+          ...prev.flightBookings,
+          flights: updatedFlights
         }
-        const syncedDesc = syncDepartureDescription(lastDay.description || '', lastDay, targetIdx, updatedDays.length, prev.includeHotels);
-        lastDay.description = ensureOvernightStayText(syncedDesc, lastDay);
-        updatedDays[targetIdx] = lastDay;
-      } else if (targetFlight && targetFlight.type === 'arrival' && updatedDays.length > 0) {
-        const day1 = { ...updatedDays[0] };
-        const transitT = targetFlight.transitType || 'flight';
-        const currentArr = day1.arrivalDetails || { enabled: true, point: pointForTransit(transitT), transitType: transitT };
-        const flightNumStr = `${targetFlight.airline || ''} ${targetFlight.flightNumber || ''}`.trim();
-        day1.arrivalDetails = {
-          ...currentArr,
-          enabled: currentArr.enabled ?? true,
-          transitType: transitT,
-          point: currentArr.point || pointForTransit(transitT),
-          flightOrTrainNumber: flightNumStr || currentArr.flightOrTrainNumber || '',
-          arrivalTime: targetFlight.arrivalTime || currentArr.arrivalTime || '',
-          pickupLocation: targetFlight.arrivalCity || currentArr.pickupLocation || ''
+      };
+    });
+  };
+
+  const handleToggleConnectingFlight = (flightId: string, enabled: boolean) => {
+    setItinerary(prev => {
+      if (!prev.flightBookings) return prev;
+      const updatedFlights = prev.flightBookings.flights.map(fl => {
+        if (fl.id !== flightId) return fl;
+        if (enabled) {
+          const existingLegs = fl.connectingLegs && fl.connectingLegs.length > 0
+            ? fl.connectingLegs
+            : [{
+                id: 'leg-' + Date.now().toString(36) + Math.random().toString(36).substring(2, 5),
+                layoverCity: '',
+                layoverDuration: '',
+                previousArrivalTime: '',
+                airline: fl.airline || '',
+                flightNumber: '',
+                pnr: '',
+                departureTime: ''
+              }];
+          return {
+            ...fl,
+            isConnecting: true,
+            connectingLegs: existingLegs
+          };
+        }
+        return {
+          ...fl,
+          isConnecting: false,
+          connectingLegs: undefined
         };
-        const syncedDesc = syncArrivalDescription(day1.description || '', day1, 0, updatedDays.length, prev.includeHotels);
-        day1.description = ensureOvernightStayText(syncedDesc, day1);
-        updatedDays[0] = day1;
-      }
+      });
+
+      const targetFlight = updatedFlights.find(fl => fl.id === flightId);
+      const updatedDays = targetFlight
+        ? syncFlightSectorToDays(prev.days, targetFlight, prev.includeHotels)
+        : prev.days;
+
+      return {
+        ...prev,
+        days: updatedDays,
+        flightBookings: {
+          ...prev.flightBookings,
+          flights: updatedFlights
+        }
+      };
+    });
+  };
+
+  const handleUpdateConnectingLeg = (
+    flightId: string,
+    legId: string,
+    field: keyof ConnectingFlightLeg,
+    value: string
+  ) => {
+    setItinerary(prev => {
+      if (!prev.flightBookings) return prev;
+      const updatedFlights = prev.flightBookings.flights.map(fl => {
+        if (fl.id !== flightId) return fl;
+        const legs = (fl.connectingLegs || []).map(leg =>
+          leg.id === legId ? { ...leg, [field]: value } : leg
+        );
+        return { ...fl, connectingLegs: legs };
+      });
+
+      const targetFlight = updatedFlights.find(fl => fl.id === flightId);
+      const updatedDays = targetFlight
+        ? syncFlightSectorToDays(prev.days, targetFlight, prev.includeHotels)
+        : prev.days;
+
+      return {
+        ...prev,
+        days: updatedDays,
+        flightBookings: {
+          ...prev.flightBookings,
+          flights: updatedFlights
+        }
+      };
+    });
+  };
+
+  const handleAddConnectingLeg = (flightId: string) => {
+    setItinerary(prev => {
+      if (!prev.flightBookings) return prev;
+      const updatedFlights = prev.flightBookings.flights.map(fl => {
+        if (fl.id !== flightId) return fl;
+        const legs = [...(fl.connectingLegs || [])];
+        legs.push({
+          id: 'leg-' + Date.now().toString(36) + Math.random().toString(36).substring(2, 5),
+          layoverCity: '',
+          layoverDuration: '',
+          previousArrivalTime: '',
+          airline: fl.airline || '',
+          flightNumber: '',
+          pnr: '',
+          departureTime: ''
+        });
+        return { ...fl, isConnecting: true, connectingLegs: legs };
+      });
+
+      return {
+        ...prev,
+        flightBookings: {
+          ...prev.flightBookings,
+          flights: updatedFlights
+        }
+      };
+    });
+  };
+
+  const handleRemoveConnectingLeg = (flightId: string, legId: string) => {
+    setItinerary(prev => {
+      if (!prev.flightBookings) return prev;
+      const updatedFlights = prev.flightBookings.flights.map(fl => {
+        if (fl.id !== flightId) return fl;
+        const remaining = (fl.connectingLegs || []).filter(leg => leg.id !== legId);
+        if (remaining.length === 0) {
+          return { ...fl, isConnecting: false, connectingLegs: undefined };
+        }
+        return { ...fl, connectingLegs: remaining };
+      });
+
+      const targetFlight = updatedFlights.find(fl => fl.id === flightId);
+      const updatedDays = targetFlight
+        ? syncFlightSectorToDays(prev.days, targetFlight, prev.includeHotels)
+        : prev.days;
 
       return {
         ...prev,
@@ -2260,7 +2421,7 @@ export default function ItineraryBuilder({
         enabled: true,
         transitType: transitT,
         point: pointForTransit(transitT),
-        flightOrTrainNumber: `${arrFlight.airline || ''} ${arrFlight.flightNumber || ''}`.trim(),
+        flightOrTrainNumber: getArrivalFlightNumberForSync(arrFlight),
         arrivalTime: arrFlight.arrivalTime || '',
         pickupLocation: arrFlight.arrivalCity || '',
         includeHotelCheckIn: day1.arrivalDetails?.includeHotelCheckIn ?? true,
@@ -3949,13 +4110,15 @@ export default function ItineraryBuilder({
 
                   {itinerary.flightBookings.flights?.map((flight, fIdx) => {
                     const sectorMode = flight.transitType || 'flight';
+                    const isConnectingFlight = sectorMode === 'flight' && Boolean(flight.isConnecting);
+                    const connectingLegs = flight.connectingLegs || [];
                     return (
                       <div
                         key={flight.id || fIdx}
                         className="p-4 rounded-xl bg-white border border-slate-200 shadow-2xs space-y-3"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                          <div className="flex items-center gap-2 flex-1 min-w-[240px]">
+                          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
                             {/* Transit Mode Pill Toggle */}
                             <div className="flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200">
                               <button
@@ -4037,21 +4200,63 @@ export default function ItineraryBuilder({
                               value={flight.sectorTitle}
                               onChange={(e) => handleUpdateFlightSector(flight.id, 'sectorTitle', e.target.value)}
                               placeholder="Sector Title (e.g. Mumbai → Delhi)"
-                              className="text-xs font-bold text-slate-900 border-b border-transparent hover:border-slate-300 focus:border-sky-500 focus:outline-none bg-transparent flex-1"
+                              className="text-xs font-bold text-slate-900 border-b border-transparent hover:border-slate-300 focus:border-sky-500 focus:outline-none bg-transparent flex-1 min-w-[160px]"
                             />
                           </div>
 
-                          {itinerary.flightBookings!.flights.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveFlightSector(flight.id)}
-                              className="text-slate-400 hover:text-rose-600 p-1"
-                              title="Remove sector"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          <div className="flex items-center gap-2">
+                            {sectorMode === 'flight' && (
+                              <label
+                                className={`inline-flex items-center gap-2 cursor-pointer px-2.5 py-1 rounded-lg border text-[11px] font-bold transition select-none shrink-0 ${
+                                  isConnectingFlight
+                                    ? 'bg-sky-50 border-sky-300 text-sky-900 shadow-2xs'
+                                    : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isConnectingFlight}
+                                  onChange={(e) => handleToggleConnectingFlight(flight.id, e.target.checked)}
+                                  className="sr-only"
+                                />
+                                <span
+                                  className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                                    isConnectingFlight ? 'bg-sky-600' : 'bg-slate-300'
+                                  }`}
+                                >
+                                  <span
+                                    className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform shadow-xs ${
+                                      isConnectingFlight ? 'translate-x-3.5' : 'translate-x-0.5'
+                                    }`}
+                                  />
+                                </span>
+                                <span>Connecting Flights</span>
+                              </label>
+                            )}
+
+                            {itinerary.flightBookings!.flights.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveFlightSector(flight.id)}
+                                className="text-slate-400 hover:text-rose-600 p-1"
+                                title="Remove sector"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
+
+                        {isConnectingFlight && (
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-extrabold uppercase tracking-wider text-sky-800 bg-sky-100 px-2 py-0.5 rounded">
+                              Leg 1 — Primary Flight
+                            </span>
+                            <span className="text-[10px] font-semibold text-slate-500">
+                              {connectingLegs.length} Stop{connectingLegs.length !== 1 ? 's' : ''} ({connectingLegs.length + 1} Legs)
+                            </span>
+                          </div>
+                        )}
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                           <div>
@@ -4107,11 +4312,17 @@ export default function ItineraryBuilder({
                           </div>
                         </div>
 
-                        {/* Origin & Destination Schedule Grid */}
+                        {/* Origin & Arrival Schedule Grid (Direct OR Leg 1) */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-2.5 rounded-lg bg-slate-50/70 border border-slate-200 text-xs">
                           <div className="space-y-1.5">
                             <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-                              {sectorMode === 'bus' ? '🚌 Departure Station / Boarding' : sectorMode === 'train' ? '🚆 Departure Railway Station' : '🛫 Departure Schedule'}
+                              {sectorMode === 'bus'
+                                ? '🚌 Departure Station / Boarding'
+                                : sectorMode === 'train'
+                                ? '🚆 Departure Railway Station'
+                                : isConnectingFlight
+                                ? '🛫 Leg 1 Departure (Origin)'
+                                : '🛫 Departure Schedule'}
                             </span>
                             <div className="grid grid-cols-2 gap-2">
                               <div>
@@ -4135,32 +4346,246 @@ export default function ItineraryBuilder({
                             </div>
                           </div>
 
-                          <div className="space-y-1.5">
-                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-                              {sectorMode === 'bus' ? '🚏 Arrival Station / Drop' : sectorMode === 'train' ? '🚆 Arrival Railway Station' : '🛬 Arrival Schedule'}
-                            </span>
-                            <div className="grid grid-cols-2 gap-2">
-                              <div>
-                                <input
-                                  type="text"
-                                  placeholder={sectorMode === 'bus' ? 'Arrival City / Bus Stand' : sectorMode === 'train' ? 'Arrival Station' : 'Arrival City / Airport'}
-                                  value={flight.arrivalCity || ''}
-                                  onChange={(e) => handleUpdateFlightSector(flight.id, 'arrivalCity', e.target.value)}
-                                  className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs"
-                                />
-                              </div>
-                              <div>
-                                <input
-                                  type="text"
-                                  placeholder="Arrival Time (e.g. 09:30 AM)"
-                                  value={flight.arrivalTime || ''}
-                                  onChange={(e) => handleUpdateFlightSector(flight.id, 'arrivalTime', e.target.value)}
-                                  className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs font-semibold text-slate-800"
-                                />
+                          {!isConnectingFlight || connectingLegs.length === 0 ? (
+                            <div className="space-y-1.5">
+                              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                                {sectorMode === 'bus' ? '🚏 Arrival Station / Drop' : sectorMode === 'train' ? '🚆 Arrival Railway Station' : '🛬 Arrival Schedule'}
+                              </span>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <input
+                                    type="text"
+                                    placeholder={sectorMode === 'bus' ? 'Arrival City / Bus Stand' : sectorMode === 'train' ? 'Arrival Station' : 'Arrival City / Airport'}
+                                    value={flight.arrivalCity || ''}
+                                    onChange={(e) => handleUpdateFlightSector(flight.id, 'arrivalCity', e.target.value)}
+                                    className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <input
+                                    type="text"
+                                    placeholder="Arrival Time (e.g. 09:30 AM)"
+                                    value={flight.arrivalTime || ''}
+                                    onChange={(e) => handleUpdateFlightSector(flight.id, 'arrivalTime', e.target.value)}
+                                    className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs font-semibold text-slate-800"
+                                  />
+                                </div>
                               </div>
                             </div>
-                          </div>
+                          ) : (
+                            <div className="space-y-1.5">
+                              <span className="text-[10px] font-bold text-sky-700 uppercase tracking-wider block">
+                                🛬 Leg 1 Arrival (At Layover)
+                              </span>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <input
+                                    type="text"
+                                    placeholder="Layover City / Airport (e.g. Delhi DEL)"
+                                    value={connectingLegs[0].layoverCity || ''}
+                                    onChange={(e) => handleUpdateConnectingLeg(flight.id, connectingLegs[0].id, 'layoverCity', e.target.value)}
+                                    className="w-full px-2 py-1 bg-white border border-sky-200 rounded text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <input
+                                    type="text"
+                                    placeholder="Leg 1 Arrival Time (e.g. 08:15 AM)"
+                                    value={connectingLegs[0].previousArrivalTime || ''}
+                                    onChange={(e) => handleUpdateConnectingLeg(flight.id, connectingLegs[0].id, 'previousArrivalTime', e.target.value)}
+                                    className="w-full px-2 py-1 bg-white border border-sky-200 rounded text-xs font-semibold text-slate-800"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          )}
                         </div>
+
+                        {/* Connecting Flight Legs Section */}
+                        {isConnectingFlight && connectingLegs.length > 0 && (
+                          <div className="space-y-3 pt-1">
+                            {connectingLegs.map((leg, legIdx) => {
+                              const isFinalLeg = legIdx === connectingLegs.length - 1;
+                              const nextLeg = !isFinalLeg ? connectingLegs[legIdx + 1] : null;
+                              return (
+                                <div key={leg.id} className="space-y-2.5">
+                                  {/* Layover Connection Bar */}
+                                  <div className="p-2.5 rounded-lg bg-amber-50/80 border border-amber-200/90 flex flex-col sm:flex-row sm:items-center gap-2.5 text-xs">
+                                    <div className="flex items-center gap-1.5 text-amber-900 font-bold text-[11px] shrink-0">
+                                      <Clock className="w-3.5 h-3.5 text-amber-600" />
+                                      <span>Layover {connectingLegs.length > 1 ? `#${legIdx + 1}` : ''} Details:</span>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
+                                      <input
+                                        type="text"
+                                        placeholder="Layover City / Airport (e.g. Delhi DEL T3)"
+                                        value={leg.layoverCity || ''}
+                                        onChange={(e) => handleUpdateConnectingLeg(flight.id, leg.id, 'layoverCity', e.target.value)}
+                                        className="w-full px-2.5 py-1 bg-white border border-amber-200 rounded text-xs font-medium text-slate-800"
+                                      />
+                                      <input
+                                        type="text"
+                                        placeholder="Layover Duration (e.g. 2h 15m)"
+                                        value={leg.layoverDuration || ''}
+                                        onChange={(e) => handleUpdateConnectingLeg(flight.id, leg.id, 'layoverDuration', e.target.value)}
+                                        className="w-full px-2.5 py-1 bg-white border border-amber-200 rounded text-xs font-medium text-slate-800"
+                                      />
+                                    </div>
+                                  </div>
+
+                                  {/* Connecting Flight Leg Card */}
+                                  <div className="p-3 rounded-xl bg-sky-50/50 border border-sky-200 space-y-2.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-800 bg-indigo-100 px-2 py-0.5 rounded">
+                                        Leg {legIdx + 2} — Connecting Flight
+                                      </span>
+                                      {connectingLegs.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemoveConnectingLeg(flight.id, leg.id)}
+                                          className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 inline-flex items-center gap-1"
+                                          title="Remove connecting leg"
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                          <span>Remove Leg</span>
+                                        </button>
+                                      )}
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                                      <div>
+                                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                          Connecting Airline
+                                        </label>
+                                        <input
+                                          type="text"
+                                          placeholder="e.g. IndiGo, Air India"
+                                          value={leg.airline || ''}
+                                          onChange={(e) => handleUpdateConnectingLeg(flight.id, leg.id, 'airline', e.target.value)}
+                                          className="w-full px-2.5 py-1.5 bg-white border border-sky-200 rounded-lg focus:outline-none"
+                                        />
+                                      </div>
+
+                                      <div>
+                                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                          Connecting Flight No.
+                                        </label>
+                                        <input
+                                          type="text"
+                                          placeholder="e.g. 6E-512 / AI-445"
+                                          value={leg.flightNumber || ''}
+                                          onChange={(e) => handleUpdateConnectingLeg(flight.id, leg.id, 'flightNumber', e.target.value)}
+                                          className="w-full px-2.5 py-1.5 bg-white border border-sky-200 rounded-lg focus:outline-none font-mono font-semibold"
+                                        />
+                                      </div>
+
+                                      <div>
+                                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                          Connecting PNR (Optional)
+                                        </label>
+                                        <input
+                                          type="text"
+                                          placeholder="Same as primary or enter PNR"
+                                          value={leg.pnr || ''}
+                                          onChange={(e) => handleUpdateConnectingLeg(flight.id, leg.id, 'pnr', e.target.value)}
+                                          className="w-full px-2.5 py-1.5 bg-white border border-sky-200 rounded-lg focus:outline-none font-mono text-slate-800"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-2.5 rounded-lg bg-white border border-sky-100 text-xs">
+                                      <div className="space-y-1.5">
+                                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                                          🛫 Onward Departure (From Layover)
+                                        </span>
+                                        <div className="grid grid-cols-2 gap-2">
+                                          <div>
+                                            <input
+                                              type="text"
+                                              placeholder="Layover City / Airport"
+                                              value={leg.layoverCity || ''}
+                                              onChange={(e) => handleUpdateConnectingLeg(flight.id, leg.id, 'layoverCity', e.target.value)}
+                                              className="w-full px-2 py-1 bg-slate-50 border border-slate-200 rounded text-xs"
+                                            />
+                                          </div>
+                                          <div>
+                                            <input
+                                              type="text"
+                                              placeholder="Onward Departure Time (e.g. 10:30 AM)"
+                                              value={leg.departureTime || ''}
+                                              onChange={(e) => handleUpdateConnectingLeg(flight.id, leg.id, 'departureTime', e.target.value)}
+                                              className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs font-semibold text-slate-800"
+                                            />
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <div className="space-y-1.5">
+                                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                                          {isFinalLeg ? '🛬 Final Destination Arrival' : '🛬 Arrival at Next Layover'}
+                                        </span>
+                                        {isFinalLeg ? (
+                                          <div className="grid grid-cols-2 gap-2">
+                                            <div>
+                                              <input
+                                                type="text"
+                                                placeholder="Final Arrival City / Airport"
+                                                value={flight.arrivalCity || ''}
+                                                onChange={(e) => handleUpdateFlightSector(flight.id, 'arrivalCity', e.target.value)}
+                                                className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs"
+                                              />
+                                            </div>
+                                            <div>
+                                              <input
+                                                type="text"
+                                                placeholder="Final Arrival Time (e.g. 12:15 PM)"
+                                                value={flight.arrivalTime || ''}
+                                                onChange={(e) => handleUpdateFlightSector(flight.id, 'arrivalTime', e.target.value)}
+                                                className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs font-semibold text-slate-800"
+                                              />
+                                            </div>
+                                          </div>
+                                        ) : (
+                                          <div className="grid grid-cols-2 gap-2">
+                                            <div>
+                                              <input
+                                                type="text"
+                                                placeholder="Next Layover City / Airport"
+                                                value={nextLeg?.layoverCity || ''}
+                                                onChange={(e) => nextLeg && handleUpdateConnectingLeg(flight.id, nextLeg.id, 'layoverCity', e.target.value)}
+                                                className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs"
+                                              />
+                                            </div>
+                                            <div>
+                                              <input
+                                                type="text"
+                                                placeholder="Leg Arrival Time"
+                                                value={nextLeg?.previousArrivalTime || ''}
+                                                onChange={(e) => nextLeg && handleUpdateConnectingLeg(flight.id, nextLeg.id, 'previousArrivalTime', e.target.value)}
+                                                className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs font-semibold text-slate-800"
+                                              />
+                                            </div>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => handleAddConnectingLeg(flight.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-sky-800 bg-sky-100 hover:bg-sky-200 rounded-lg border border-sky-200 transition"
+                              >
+                                <Plus className="w-3 h-3" />
+                                <span>Add Another Layover / Stop</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
