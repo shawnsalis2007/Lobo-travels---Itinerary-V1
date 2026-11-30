@@ -641,6 +641,8 @@ export default function Home() {
           <TravelVoucherView
             itinerary={selectedItinerary}
             settings={settings}
+            destinations={destinations}
+            attractions={attractions}
             onBack={() => setActiveTab('preview')}
           />
         )}
