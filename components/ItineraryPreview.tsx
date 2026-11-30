@@ -1232,120 +1232,178 @@ export default function ItineraryPreview({
                       return (
                         <div
                           key={fl.id}
-                          className={`bg-white/95 p-2.5 rounded-lg border border-sky-100 shadow-2xs space-y-1.5 break-inside-avoid ${
+                          className={`bg-white/95 p-2.5 rounded-lg border border-sky-100 shadow-2xs space-y-2 break-inside-avoid ${
                             hasConnectingLegs ? 'sm:col-span-2' : ''
                           }`}
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded flex items-center gap-1 ${
-                                fl.type === 'arrival' 
-                                  ? 'bg-indigo-100 text-indigo-800' 
-                                  : fl.type === 'departure' 
-                                  ? 'bg-sky-100 text-sky-800' 
-                                  : 'bg-purple-100 text-purple-800'
-                              }`}>
-                                {mode === 'bus' ? <Bus className="w-2.5 h-2.5" /> : mode === 'train' ? <Train className="w-2.5 h-2.5" /> : <Plane className="w-2.5 h-2.5" />}
-                                <span>
-                                  {cleanSector || (fl.type === 'arrival' 
-                                    ? (mode === 'bus' ? 'Inbound Bus' : mode === 'train' ? 'Inbound Train' : 'Inbound Flight')
+                          {/* Top Header Row: Direction Badge, Airline + Flight Number, and PNR */}
+                          <div className="space-y-1 border-b border-sky-100/80 pb-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded flex items-center gap-1 ${
+                                  fl.type === 'arrival' 
+                                    ? 'bg-indigo-100 text-indigo-800' 
                                     : fl.type === 'departure' 
-                                    ? (mode === 'bus' ? 'Outbound Bus' : mode === 'train' ? 'Outbound Train' : 'Outbound Flight')
-                                    : (mode === 'bus' ? 'Inter-City Bus' : mode === 'train' ? 'Train Sector' : 'Domestic Sector'))}
+                                    ? 'bg-sky-100 text-sky-800' 
+                                    : 'bg-purple-100 text-purple-800'
+                                }`}>
+                                  {mode === 'bus' ? <Bus className="w-2.5 h-2.5" /> : mode === 'train' ? <Train className="w-2.5 h-2.5" /> : <Plane className="w-2.5 h-2.5" />}
+                                  <span>
+                                    {cleanSector || (fl.type === 'arrival' 
+                                      ? (mode === 'bus' ? 'Inbound Bus' : mode === 'train' ? 'Inbound Train' : 'Inbound Flight')
+                                      : fl.type === 'departure' 
+                                      ? (mode === 'bus' ? 'Outbound Bus' : mode === 'train' ? 'Outbound Train' : 'Outbound Flight')
+                                      : (mode === 'bus' ? 'Inter-City Bus' : mode === 'train' ? 'Train Sector' : 'Domestic Sector'))}
+                                  </span>
                                 </span>
-                              </span>
-                              {hasConnectingLegs && (
-                                <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200/70">
-                                  Connecting · {connectingLegs.length} Stop{connectingLegs.length > 1 ? 's' : ''}
+                                {hasConnectingLegs && (
+                                  <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200/70">
+                                    Connecting · {connectingLegs.length} Stop{connectingLegs.length > 1 ? 's' : ''}
+                                  </span>
+                                )}
+                              </div>
+                              {fl.pnr && (
+                                <span className="font-mono text-[10px] font-bold text-slate-700">
+                                  {mode === 'bus' ? 'Ticket: ' : 'PNR: '}{fl.pnr}
                                 </span>
                               )}
                             </div>
-                            {fl.pnr && (
-                              <span className="font-mono text-[10px] font-bold text-slate-700">
-                                {mode === 'bus' ? 'Ticket: ' : 'PNR: '}{fl.pnr}
-                              </span>
+
+                            {/* Airline & Flight Number prominently at top right beneath badge */}
+                            {!hasConnectingLegs ? (
+                              <div className="flex items-center gap-1.5 text-[10.5px] text-slate-700">
+                                <strong className="text-slate-900">{fl.airline}</strong>
+                                {fl.flightNumber && (
+                                  <span className="font-mono font-bold text-sky-900">{fl.flightNumber}</span>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-slate-700">
+                                <span>
+                                  <span className="font-bold text-sky-800 mr-1">Leg 1:</span>
+                                  <strong className="text-slate-900">{fl.airline}</strong>{' '}
+                                  <span className="font-mono font-semibold text-sky-900">{fl.flightNumber}</span>
+                                </span>
+                                {connectingLegs.map((leg, lIdx) => (
+                                  <span key={`${leg.id}-hdr`}>
+                                    <span className="text-slate-300 mr-2">|</span>
+                                    <span className="font-bold text-indigo-800 mr-1">Leg {lIdx + 2}:</span>
+                                    <strong className="text-slate-900">{leg.airline || fl.airline}</strong>{' '}
+                                    <span className="font-mono font-semibold text-indigo-900">{leg.flightNumber || ''}</span>
+                                  </span>
+                                ))}
+                              </div>
                             )}
                           </div>
 
                           {!hasConnectingLegs ? (
-                            <>
-                              <div className="flex items-center justify-between font-bold text-slate-900 pt-0.5">
-                                <span className="truncate">{fl.departureCity}</span>
-                                <span className="text-sky-600 px-1 text-xs">➔</span>
-                                <span className="truncate">{fl.arrivalCity}</span>
-                              </div>
-
-                              <div className="flex items-center justify-between text-[10px] text-slate-600">
-                                <span>
-                                  <strong>{fl.airline}</strong> {fl.flightNumber}
-                                </span>
-                                <span className="font-semibold text-slate-800">
-                                  {fl.departureTime} – {fl.arrivalTime}
-                                </span>
-                              </div>
-                            </>
-                          ) : (
-                            <div className="space-y-1.5 pt-0.5">
-                              {/* Overall Connecting Route Summary */}
-                              <div className="flex flex-wrap items-center gap-1 font-bold text-slate-900 text-[11px]">
-                                <span>{fl.departureCity || 'Origin'}</span>
-                                {connectingLegs.map((leg) => (
-                                  <React.Fragment key={`${leg.id}-route`}>
-                                    <span className="text-sky-600 text-[10px]">➔</span>
-                                    <span className="text-amber-800">{leg.layoverCity || 'Layover'}</span>
-                                  </React.Fragment>
-                                ))}
-                                <span className="text-sky-600 text-[10px]">➔</span>
-                                <span>{fl.arrivalCity || 'Destination'}</span>
-                              </div>
-
-                              {/* Leg-by-Leg Breakdown */}
-                              <div className="space-y-1 border-t border-sky-100/80 pt-1.5">
-                                {/* Leg 1 */}
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] bg-slate-50/90 px-2 py-1 rounded border border-slate-100">
-                                  <span className="text-slate-700">
-                                    <span className="font-bold text-sky-800 mr-1">Leg 1:</span>
-                                    <strong>{fl.airline}</strong> {fl.flightNumber}
-                                    <span className="text-slate-400 mx-1">·</span>
-                                    <span>{fl.departureCity || 'Origin'} ➔ {connectingLegs[0].layoverCity || 'Layover'}</span>
-                                  </span>
-                                  <span className="font-semibold text-slate-800">
-                                    {fl.departureTime || 'TBA'} – {connectingLegs[0].previousArrivalTime || 'TBA'}
-                                  </span>
+                            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 pt-0.5">
+                              {/* Departure Column: City on top, Time directly underneath */}
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-900 text-[11px] leading-tight truncate">
+                                  {fl.departureCity || 'Origin'}
                                 </div>
-
-                                {connectingLegs.map((leg, legIdx) => {
-                                  const isFinal = legIdx === connectingLegs.length - 1;
-                                  const nextCity = isFinal ? fl.arrivalCity : connectingLegs[legIdx + 1]?.layoverCity;
-                                  const nextArrivalTime = isFinal ? fl.arrivalTime : connectingLegs[legIdx + 1]?.previousArrivalTime;
-                                  return (
-                                    <React.Fragment key={leg.id}>
-                                      <div className="flex items-center gap-1.5 text-[9.5px] font-semibold text-amber-800 bg-amber-50/90 px-2 py-0.5 rounded border border-amber-200/60">
-                                        <Clock className="w-2.5 h-2.5 text-amber-600 shrink-0" />
-                                        <span>
-                                          Layover in {leg.layoverCity || 'Connection Airport'}
-                                          {leg.layoverDuration ? ` (${leg.layoverDuration})` : ''}
-                                        </span>
-                                      </div>
-
-                                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] bg-sky-50/70 px-2 py-1 rounded border border-sky-100">
-                                        <span className="text-slate-700">
-                                          <span className="font-bold text-indigo-800 mr-1">Leg {legIdx + 2}:</span>
-                                          <strong>{leg.airline || fl.airline}</strong> {leg.flightNumber || ''}
-                                          {leg.pnr && leg.pnr !== fl.pnr && (
-                                            <span className="font-mono text-[9px] text-slate-500 ml-1">(PNR: {leg.pnr})</span>
-                                          )}
-                                          <span className="text-slate-400 mx-1">·</span>
-                                          <span>{leg.layoverCity || 'Layover'} ➔ {nextCity || 'Destination'}</span>
-                                        </span>
-                                        <span className="font-semibold text-slate-800">
-                                          {leg.departureTime || 'TBA'} – {nextArrivalTime || 'TBA'}
-                                        </span>
-                                      </div>
-                                    </React.Fragment>
-                                  );
-                                })}
+                                <div className="text-[10px] font-semibold text-slate-600 mt-0.5">
+                                  {fl.departureTime || 'TBA'}
+                                </div>
                               </div>
+
+                              {/* Centered Right Arrow */}
+                              <span className="text-sky-600 font-bold text-xs px-1 text-center">➔</span>
+
+                              {/* Arrival Column: Destination City on top, Time directly underneath */}
+                              <div className="min-w-0 text-right">
+                                <div className="font-bold text-slate-900 text-[11px] leading-tight truncate">
+                                  {fl.arrivalCity || 'Destination'}
+                                </div>
+                                <div className="text-[10px] font-semibold text-slate-600 mt-0.5">
+                                  {fl.arrivalTime || 'TBA'}
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {/* Leg 1 Card */}
+                              <div className="bg-slate-50/90 px-2.5 py-1.5 rounded border border-slate-100 space-y-1">
+                                <div className="flex items-center justify-between text-[10px] text-slate-700 border-b border-slate-200/60 pb-1">
+                                  <span>
+                                    <span className="font-bold text-sky-800 mr-1">Leg 1:</span>
+                                    <strong className="text-slate-900">{fl.airline}</strong>{' '}
+                                    <span className="font-mono font-semibold text-sky-900">{fl.flightNumber}</span>
+                                  </span>
+                                  {fl.pnr && (
+                                    <span className="font-mono text-[9px] text-slate-500">PNR: {fl.pnr}</span>
+                                  )}
+                                </div>
+                                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                                  <div className="min-w-0">
+                                    <div className="font-bold text-slate-900 text-[10.5px] leading-tight truncate">
+                                      {fl.departureCity || 'Origin'}
+                                    </div>
+                                    <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
+                                      {fl.departureTime || 'TBA'}
+                                    </div>
+                                  </div>
+                                  <span className="text-sky-600 font-bold text-xs px-1 text-center">➔</span>
+                                  <div className="min-w-0 text-right">
+                                    <div className="font-bold text-slate-900 text-[10.5px] leading-tight truncate">
+                                      {connectingLegs[0].layoverCity || 'Layover'}
+                                    </div>
+                                    <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
+                                      {connectingLegs[0].previousArrivalTime || 'TBA'}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {connectingLegs.map((leg, legIdx) => {
+                                const isFinal = legIdx === connectingLegs.length - 1;
+                                const nextCity = isFinal ? fl.arrivalCity : connectingLegs[legIdx + 1]?.layoverCity;
+                                const nextArrivalTime = isFinal ? fl.arrivalTime : connectingLegs[legIdx + 1]?.previousArrivalTime;
+                                return (
+                                  <React.Fragment key={leg.id}>
+                                    <div className="flex items-center gap-1.5 text-[9.5px] font-semibold text-amber-800 bg-amber-50/90 px-2 py-0.5 rounded border border-amber-200/60">
+                                      <Clock className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+                                      <span>
+                                        Layover in {leg.layoverCity || 'Connection Airport'}
+                                        {leg.layoverDuration ? ` (${leg.layoverDuration})` : ''}
+                                      </span>
+                                    </div>
+
+                                    <div className="bg-sky-50/70 px-2.5 py-1.5 rounded border border-sky-100 space-y-1">
+                                      <div className="flex items-center justify-between text-[10px] text-slate-700 border-b border-sky-200/60 pb-1">
+                                        <span>
+                                          <span className="font-bold text-indigo-800 mr-1">Leg {legIdx + 2}:</span>
+                                          <strong className="text-slate-900">{leg.airline || fl.airline}</strong>{' '}
+                                          <span className="font-mono font-semibold text-indigo-900">{leg.flightNumber || ''}</span>
+                                        </span>
+                                        {leg.pnr && leg.pnr !== fl.pnr && (
+                                          <span className="font-mono text-[9px] text-slate-500">PNR: {leg.pnr}</span>
+                                        )}
+                                      </div>
+                                      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                                        <div className="min-w-0">
+                                          <div className="font-bold text-slate-900 text-[10.5px] leading-tight truncate">
+                                            {leg.layoverCity || 'Layover'}
+                                          </div>
+                                          <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
+                                            {leg.departureTime || 'TBA'}
+                                          </div>
+                                        </div>
+                                        <span className="text-sky-600 font-bold text-xs px-1 text-center">➔</span>
+                                        <div className="min-w-0 text-right">
+                                          <div className="font-bold text-slate-900 text-[10.5px] leading-tight truncate">
+                                            {nextCity || 'Destination'}
+                                          </div>
+                                          <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
+                                            {nextArrivalTime || 'TBA'}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </React.Fragment>
+                                );
+                              })}
                             </div>
                           )}
 
