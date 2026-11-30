@@ -1300,7 +1300,7 @@ export default function ItineraryPreview({
                             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 pt-0.5">
                               {/* Departure Column: City on top, Time directly underneath */}
                               <div className="min-w-0">
-                                <div className="font-bold text-slate-900 text-[11px] leading-tight truncate">
+                                <div className="font-bold text-slate-900 text-[11px] leading-tight break-words">
                                   {fl.departureCity || 'Origin'}
                                 </div>
                                 <div className="text-[10px] font-semibold text-slate-600 mt-0.5">
@@ -1313,7 +1313,7 @@ export default function ItineraryPreview({
 
                               {/* Arrival Column: Destination City on top, Time directly underneath */}
                               <div className="min-w-0 text-right">
-                                <div className="font-bold text-slate-900 text-[11px] leading-tight truncate">
+                                <div className="font-bold text-slate-900 text-[11px] leading-tight break-words">
                                   {fl.arrivalCity || 'Destination'}
                                 </div>
                                 <div className="text-[10px] font-semibold text-slate-600 mt-0.5">
@@ -1337,7 +1337,7 @@ export default function ItineraryPreview({
                                 </div>
                                 <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                                   <div className="min-w-0">
-                                    <div className="font-bold text-slate-900 text-[10.5px] leading-tight truncate">
+                                    <div className="font-bold text-slate-900 text-[10.5px] leading-tight break-words">
                                       {fl.departureCity || 'Origin'}
                                     </div>
                                     <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
@@ -1346,7 +1346,7 @@ export default function ItineraryPreview({
                                   </div>
                                   <span className="text-sky-600 font-bold text-xs px-1 text-center">➔</span>
                                   <div className="min-w-0 text-right">
-                                    <div className="font-bold text-slate-900 text-[10.5px] leading-tight truncate">
+                                    <div className="font-bold text-slate-900 text-[10.5px] leading-tight break-words">
                                       {connectingLegs[0].layoverCity || 'Layover'}
                                     </div>
                                     <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
@@ -1383,7 +1383,7 @@ export default function ItineraryPreview({
                                       </div>
                                       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                                         <div className="min-w-0">
-                                          <div className="font-bold text-slate-900 text-[10.5px] leading-tight truncate">
+                                          <div className="font-bold text-slate-900 text-[10.5px] leading-tight break-words">
                                             {leg.layoverCity || 'Layover'}
                                           </div>
                                           <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
@@ -1392,7 +1392,7 @@ export default function ItineraryPreview({
                                         </div>
                                         <span className="text-sky-600 font-bold text-xs px-1 text-center">➔</span>
                                         <div className="min-w-0 text-right">
-                                          <div className="font-bold text-slate-900 text-[10.5px] leading-tight truncate">
+                                          <div className="font-bold text-slate-900 text-[10.5px] leading-tight break-words">
                                             {nextCity || 'Destination'}
                                           </div>
                                           <div className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
