@@ -1103,24 +1103,24 @@ export default function ItineraryPreview({
       {/* ========================================================================= */}
       {/* FIXED A4 DOCUMENT CONTAINER (794px × 1123px - Standard A4 96 DPI) */}
       {/* ========================================================================= */}
-      <div className="flex justify-start sm:justify-center overflow-x-auto p-1 sm:p-4">
+      <div className="flex justify-center w-full max-w-full overflow-x-hidden p-1 sm:p-4">
         <div
           ref={previewContainerRef}
           style={{ 
             transform: `scale(${zoomLevel / 100})`, 
             transformOrigin: 'top center',
-            width: '794px',
-            minWidth: '794px'
+            width: '100%',
+            maxWidth: '794px'
           }}
-          className="bg-slate-100 shadow-2xl transition-transform space-y-6 print:space-y-0 print:shadow-none print:transform-none shrink-0"
+          className="bg-slate-100 shadow-2xl transition-transform space-y-6 print:space-y-0 print:shadow-none print:transform-none min-w-0"
         >
           
           {/* ===================================================================== */}
           {/* PAGE 1: COVER PAGE (Fixed A4: 794px × 1123px) */}
           {/* ===================================================================== */}
           <div 
-            className="proposal-section pdf-page cover-page bg-white text-[#151521] border border-slate-200 relative font-sans flex flex-col justify-between"
-            style={{ width: '794px', minWidth: '794px', minHeight: '1123px', padding: '32px 44px 36px 44px', boxSizing: 'border-box' }}
+            className="proposal-section pdf-page cover-page bg-white text-[#151521] border border-slate-200 relative font-sans flex flex-col justify-between px-5 py-6 sm:px-[44px] sm:py-[34px] overflow-x-hidden"
+            style={{ width: '100%', maxWidth: '794px', minHeight: '1123px', boxSizing: 'border-box' }}
           >
             {(() => {
               const hasTransitSection = Boolean(
@@ -1668,8 +1668,8 @@ export default function ItineraryPreview({
           {/* CONTINUOUS DAILY SIGHTSEEING SCHEDULE */}
           {/* ===================================================================== */}
           <div
-            className="proposal-section daily-schedule-page bg-white text-[#151521] border border-slate-200 relative font-sans flex flex-col justify-between"
-            style={{ width: '794px', minWidth: '794px', minHeight: '1123px', padding: '40px 48px 44px 48px', boxSizing: 'border-box' }}
+            className="proposal-section daily-schedule-page bg-white text-[#151521] border border-slate-200 relative font-sans flex flex-col justify-between px-5 py-7 sm:px-[48px] sm:py-[42px] overflow-x-hidden"
+            style={{ width: '100%', maxWidth: '794px', minHeight: '1123px', boxSizing: 'border-box' }}
           >
             <div className="flex-1 flex flex-col justify-start pb-6 print-content-container">
               {/* Top Page Header */}
@@ -2189,7 +2189,7 @@ export default function ItineraryPreview({
 
                   {itinerary.hotelTiersEnabled && hotelMatrixView === 'matrix' ? (
                     /* Multi-Tier Side-by-Side Matrix Table */
-                    <div className="rounded-lg border border-slate-200 overflow-x-auto print:overflow-visible">
+                    <div className="rounded-lg border border-slate-200 w-full overflow-x-hidden print:overflow-visible">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-[#151521] text-amber-300 font-semibold text-[11px]">
                           <tr>
@@ -2324,7 +2324,7 @@ export default function ItineraryPreview({
                     </div>
                   ) : (
                     /* Standard / Single-Tier Accommodations Table */
-                    <div className="rounded-lg border border-slate-200 overflow-x-auto print:overflow-visible">
+                    <div className="rounded-lg border border-slate-200 w-full overflow-x-hidden print:overflow-visible">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-[#151521] text-amber-300 font-semibold text-[11px]">
                           <tr>

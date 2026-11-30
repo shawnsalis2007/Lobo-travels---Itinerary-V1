@@ -103,9 +103,13 @@ export async function exportElementToPdf(
 ): Promise<void> {
   onProgress?.('Preparing high-resolution A4 document...');
 
-  // Reset any CSS zoom or transform on preview container so coordinate space is 1:1
+  // Reset any CSS zoom or transform and enforce A4 794px width during capture
   const originalTransform = element.style.transform;
+  const originalWidth = element.style.width;
+  const originalMinWidth = element.style.minWidth;
   element.style.transform = 'none';
+  element.style.width = '794px';
+  element.style.minWidth = '794px';
 
   let restoreImages: (() => void) | null = null;
   let restoreExcludes: (() => void) | null = null;
@@ -280,5 +284,7 @@ export async function exportElementToPdf(
       restoreImages();
     }
     element.style.transform = originalTransform;
+    element.style.width = originalWidth;
+    element.style.minWidth = originalMinWidth;
   }
 }

@@ -531,7 +531,7 @@ export default function Home() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-[#151521] flex flex-col font-sans selection:bg-amber-200">
+    <div className="min-h-screen bg-[#f8fafc] text-[#151521] flex flex-col font-sans selection:bg-amber-200 overflow-x-hidden max-w-full">
       
       {/* Global Navbar */}
       <Navbar
@@ -551,7 +551,7 @@ export default function Home() {
       />
 
       {/* Main Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 min-w-0 overflow-x-hidden">
         
         {/* DASHBOARD TAB */}
         {activeTab === 'dashboard' && (

@@ -3507,7 +3507,7 @@ export default function ItineraryBuilder({
       </div>
 
       {/* Wizard Progress Tabs */}
-      <div className="bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs flex overflow-x-auto text-xs font-semibold scrollbar-none">
+      <div className="bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap gap-1 text-xs font-semibold">
         {[
           { num: 1, label: '1. Client & Dates' },
           { num: 2, label: '2. Pax, Vehicle & Flights' },
