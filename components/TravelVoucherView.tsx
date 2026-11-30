@@ -424,37 +424,6 @@ export default function TravelVoucherView({
                   itinerary.flightBookings?.outboundBookedByUs) &&
                 deduplicatedFlights.length > 0
               );
-              const totalConnectingLegs = hasTransitSection
-                ? deduplicatedFlights.reduce(
-                    (sum, fl) =>
-                      sum +
-                      ((fl.transitType || 'flight') === 'flight' &&
-                      fl.isConnecting &&
-                      Array.isArray(fl.connectingLegs)
-                        ? fl.connectingLegs.length
-                        : 0),
-                    0
-                  )
-                : 0;
-              const connectingCards = hasTransitSection
-                ? deduplicatedFlights.filter(
-                    (fl) =>
-                      (fl.transitType || 'flight') === 'flight' &&
-                      fl.isConnecting &&
-                      Array.isArray(fl.connectingLegs) &&
-                      fl.connectingLegs.length > 0
-                  ).length
-                : 0;
-              const directCards = hasTransitSection ? deduplicatedFlights.length - connectingCards : 0;
-              const flightRowsCount = connectingCards + Math.ceil(directCards / 2);
-
-              const heroHeightClass = !hasTransitSection
-                ? 'h-[320px] max-h-[340px]'
-                : totalConnectingLegs === 0 && flightRowsCount <= 1
-                ? 'h-[235px] max-h-[260px]'
-                : totalConnectingLegs <= 2 && flightRowsCount <= 2
-                ? 'h-[170px] max-h-[200px]'
-                : 'h-[135px] max-h-[160px]';
 
               return (
                 <div className="space-y-3">
@@ -501,15 +470,6 @@ export default function TravelVoucherView({
                         {routeSubtitle}
                       </p>
                     )}
-                  </div>
-
-                  {/* Top Hero / Destination Photo with Dynamic Height */}
-                  <div className={`rounded-xl overflow-hidden shadow-md border border-slate-200 relative ${heroHeightClass}`}>
-                    <SafeImage
-                      src={smartCoverImage}
-                      alt={itinerary.tourName || 'Tour Destination'}
-                      className="w-full h-full object-cover"
-                    />
                   </div>
 
                   {/* Grouped Client Summary, Packs/Guests & Flights Block */}
