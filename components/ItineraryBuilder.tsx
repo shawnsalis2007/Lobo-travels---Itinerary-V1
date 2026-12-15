@@ -90,7 +90,7 @@ import {
 } from '@/lib/storage';
 import { SafeImage } from './SafeImage';
 import LoadingIndicator from './LoadingIndicator';
-import { formatDayDate, getDayDateISO } from '@/lib/utils';
+import { formatDayDate, getDayDateISO, CURRENCY_OPTIONS } from '@/lib/utils';
 import { 
   generateAutoDayDescription, 
   ensureOvernightStayText, 
@@ -8279,6 +8279,37 @@ export default function ItineraryBuilder({
           {itinerary.showCostInItinerary && (
             <div className="space-y-6">
 
+              {/* Currency Selector */}
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <span className="text-xs font-bold text-slate-900 block">
+                    Proposal & Voucher Currency
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    Select the currency used across pricing inputs, preview, PDF/PPT exports, and travel vouchers.
+                  </span>
+                </div>
+                <select
+                  aria-label="Proposal Currency"
+                  value={itinerary.currency || 'INR'}
+                  onChange={(e) => {
+                    const selected = CURRENCY_OPTIONS.find(c => c.code === e.target.value) || CURRENCY_OPTIONS[0];
+                    setItinerary(prev => ({
+                      ...prev,
+                      currency: selected.code,
+                      currencySymbol: selected.symbol,
+                    }));
+                  }}
+                  className="px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 min-w-[200px]"
+                >
+                  {CURRENCY_OPTIONS.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               {/* Itemized / Component Price Split Toggle */}
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
@@ -8633,23 +8664,33 @@ export default function ItineraryBuilder({
                           : 'bg-slate-50/70 border-slate-200 opacity-75'
                       }`}>
                         <div className="flex items-center justify-between mb-2">
-                          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={comps.hotel}
-                              onChange={(e) => handleToggleLumpSumComponent('hotel', e.target.checked)}
-                              className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                            />
-                            <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                              <Building2 className="w-3.5 h-3.5 text-indigo-600" />
-                              Hotel
-                            </span>
-                          </label>
-                          <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
-                            comps.hotel ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200 text-slate-600'
-                          }`}>
-                            {comps.hotel ? 'Included' : 'Excluded'}
+                          <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                            <Building2 className="w-3.5 h-3.5 text-indigo-600" />
+                            Hotel
                           </span>
+                          <div className="flex items-center gap-2">
+                            <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
+                              comps.hotel ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200 text-slate-600'
+                            }`}>
+                              {comps.hotel ? 'Included' : 'Excluded'}
+                            </span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={comps.hotel}
+                              aria-label="Include Hotel in Lump Sum"
+                              onClick={() => handleToggleLumpSumComponent('hotel', !comps.hotel)}
+                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 ${
+                                comps.hotel ? 'bg-indigo-600' : 'bg-slate-300'
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                                  comps.hotel ? 'translate-x-4' : 'translate-x-0'
+                                }`}
+                              />
+                            </button>
+                          </div>
                         </div>
 
                         <p className="text-[10px] text-slate-500 mb-2">
@@ -8658,20 +8699,20 @@ export default function ItineraryBuilder({
 
                         {comps.hotel ? (
                           <div className="relative">
-                            <span className="absolute left-3 top-2 font-bold text-slate-400">₹</span>
+                            <span className="absolute left-3 top-2 font-bold text-slate-400">{itinerary.currencySymbol || '₹'}</span>
                             <input
                               type="number"
                               min="0"
                               step="500"
                               value={itinerary.accommodationRate ?? 0}
                               onChange={(e) => handleAccommodationRateChange(parseFloat(e.target.value) || 0)}
-                              className="w-full pl-8 pr-3 py-2 text-sm font-bold bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              className="w-full pl-9 pr-3 py-2 text-sm font-bold bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                               placeholder="0"
                             />
                           </div>
                         ) : (
                           <div className="py-2 px-3 rounded-lg bg-slate-100 border border-dashed border-slate-300 text-center text-xs font-semibold text-slate-400">
-                            Excluded from total (₹0)
+                            Excluded from total ({itinerary.currencySymbol || '₹'}0)
                           </div>
                         )}
                       </div>
@@ -8683,23 +8724,33 @@ export default function ItineraryBuilder({
                           : 'bg-slate-50/70 border-slate-200 opacity-75'
                       }`}>
                         <div className="flex items-center justify-between mb-2">
-                          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={comps.car}
-                              onChange={(e) => handleToggleLumpSumComponent('car', e.target.checked)}
-                              className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
-                            />
-                            <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                              <Car className="w-3.5 h-3.5 text-blue-600" />
-                              Car / Vehicle
-                            </span>
-                          </label>
-                          <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
-                            comps.car ? 'bg-blue-100 text-blue-800' : 'bg-slate-200 text-slate-600'
-                          }`}>
-                            {comps.car ? 'Included' : 'Excluded'}
+                          <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                            <Car className="w-3.5 h-3.5 text-blue-600" />
+                            Car / Vehicle
                           </span>
+                          <div className="flex items-center gap-2">
+                            <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
+                              comps.car ? 'bg-blue-100 text-blue-800' : 'bg-slate-200 text-slate-600'
+                            }`}>
+                              {comps.car ? 'Included' : 'Excluded'}
+                            </span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={comps.car}
+                              aria-label="Include Car / Vehicle in Lump Sum"
+                              onClick={() => handleToggleLumpSumComponent('car', !comps.car)}
+                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 ${
+                                comps.car ? 'bg-blue-600' : 'bg-slate-300'
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                                  comps.car ? 'translate-x-4' : 'translate-x-0'
+                                }`}
+                              />
+                            </button>
+                          </div>
                         </div>
 
                         <p className="text-[10px] text-slate-500 mb-2">
@@ -8708,20 +8759,20 @@ export default function ItineraryBuilder({
 
                         {comps.car ? (
                           <div className="relative">
-                            <span className="absolute left-3 top-2 font-bold text-slate-400">₹</span>
+                            <span className="absolute left-3 top-2 font-bold text-slate-400">{itinerary.currencySymbol || '₹'}</span>
                             <input
                               type="number"
                               min="0"
                               step="500"
                               value={itinerary.transportRate ?? 0}
                               onChange={(e) => handleTransportRateChange(parseFloat(e.target.value) || 0)}
-                              className="w-full pl-8 pr-3 py-2 text-sm font-bold bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              className="w-full pl-9 pr-3 py-2 text-sm font-bold bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                               placeholder="0"
                             />
                           </div>
                         ) : (
                           <div className="py-2 px-3 rounded-lg bg-slate-100 border border-dashed border-slate-300 text-center text-xs font-semibold text-slate-400">
-                            Excluded from total (₹0)
+                            Excluded from total ({itinerary.currencySymbol || '₹'}0)
                           </div>
                         )}
                       </div>
@@ -8733,23 +8784,33 @@ export default function ItineraryBuilder({
                           : 'bg-slate-50/70 border-slate-200 opacity-75'
                       }`}>
                         <div className="flex items-center justify-between mb-2">
-                          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={comps.flight}
-                              onChange={(e) => handleToggleLumpSumComponent('flight', e.target.checked)}
-                              className="w-4 h-4 rounded text-sky-600 focus:ring-sky-500 cursor-pointer"
-                            />
-                            <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                              <Plane className="w-3.5 h-3.5 text-sky-600" />
-                              Flight
-                            </span>
-                          </label>
-                          <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
-                            comps.flight ? 'bg-sky-100 text-sky-800' : 'bg-slate-200 text-slate-600'
-                          }`}>
-                            {comps.flight ? 'Included' : 'Excluded'}
+                          <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                            <Plane className="w-3.5 h-3.5 text-sky-600" />
+                            Flight
                           </span>
+                          <div className="flex items-center gap-2">
+                            <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
+                              comps.flight ? 'bg-sky-100 text-sky-800' : 'bg-slate-200 text-slate-600'
+                            }`}>
+                              {comps.flight ? 'Included' : 'Excluded'}
+                            </span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={comps.flight}
+                              aria-label="Include Flight in Lump Sum"
+                              onClick={() => handleToggleLumpSumComponent('flight', !comps.flight)}
+                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-1 ${
+                                comps.flight ? 'bg-sky-600' : 'bg-slate-300'
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                                  comps.flight ? 'translate-x-4' : 'translate-x-0'
+                                }`}
+                              />
+                            </button>
+                          </div>
                         </div>
 
                         <p className="text-[10px] text-slate-500 mb-2">
@@ -8758,20 +8819,20 @@ export default function ItineraryBuilder({
 
                         {comps.flight ? (
                           <div className="relative">
-                            <span className="absolute left-3 top-2 font-bold text-slate-400">₹</span>
+                            <span className="absolute left-3 top-2 font-bold text-slate-400">{itinerary.currencySymbol || '₹'}</span>
                             <input
                               type="number"
                               min="0"
                               step="500"
                               value={itinerary.flightRate ?? 0}
                               onChange={(e) => handleFlightRateChange(parseFloat(e.target.value) || 0)}
-                              className="w-full pl-8 pr-3 py-2 text-sm font-bold bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                              className="w-full pl-9 pr-3 py-2 text-sm font-bold bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
                               placeholder="0"
                             />
                           </div>
                         ) : (
                           <div className="py-2 px-3 rounded-lg bg-slate-100 border border-dashed border-slate-300 text-center text-xs font-semibold text-slate-400">
-                            Excluded from total (₹0)
+                            Excluded from total ({itinerary.currencySymbol || '₹'}0)
                           </div>
                         )}
                       </div>
@@ -8787,7 +8848,7 @@ export default function ItineraryBuilder({
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-xs font-semibold text-slate-700">
-                      Total Package Price (INR)
+                      Total Package Price ({itinerary.currency || 'INR'})
                     </label>
                     {itinerary.hotelTiersEnabled && (
                       <span className="text-[10px] font-bold text-amber-700">
@@ -8796,14 +8857,14 @@ export default function ItineraryBuilder({
                     )}
                   </div>
                   <div className="relative">
-                    <span className="absolute left-3 top-2 font-bold text-slate-400">₹</span>
+                    <span className="absolute left-3 top-2 font-bold text-slate-400">{itinerary.currencySymbol || '₹'}</span>
                     <input
                       type="number"
                       min="0"
                       step="500"
                       value={itinerary.totalCost}
                       onChange={(e) => handleTotalCostChange(parseFloat(e.target.value) || 0)}
-                      className="w-full pl-8 pr-3 py-2 text-base font-bold bg-white border border-slate-200 rounded-lg text-slate-900"
+                      className="w-full pl-9 pr-3 py-2 text-base font-bold bg-white border border-slate-200 rounded-lg text-slate-900"
                     />
                   </div>
                 </div>
@@ -8811,17 +8872,17 @@ export default function ItineraryBuilder({
                 {/* Advance Paid */}
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Advance Amount Paid (INR)
+                    Advance Amount Paid ({itinerary.currency || 'INR'})
                   </label>
                   <div className="relative">
-                    <span className="absolute left-3 top-2 font-bold text-emerald-600">₹</span>
+                    <span className="absolute left-3 top-2 font-bold text-emerald-600">{itinerary.currencySymbol || '₹'}</span>
                     <input
                       type="number"
                       min="0"
                       step="500"
                       value={itinerary.advancePaid}
                       onChange={(e) => handleAdvancePaidChange(parseFloat(e.target.value) || 0)}
-                      className="w-full pl-8 pr-3 py-2 text-base font-bold bg-white border border-slate-200 rounded-lg text-emerald-700"
+                      className="w-full pl-9 pr-3 py-2 text-base font-bold bg-white border border-slate-200 rounded-lg text-emerald-700"
                     />
                   </div>
                 </div>
@@ -8832,7 +8893,7 @@ export default function ItineraryBuilder({
                     Pending Balance Due
                   </span>
                   <div className="text-xl font-black text-amber-950">
-                    ₹{itinerary.pendingAmount.toLocaleString('en-IN')}
+                    {itinerary.currencySymbol || '₹'}{itinerary.pendingAmount.toLocaleString('en-IN')}
                   </div>
                   <span className="text-[10px] text-amber-800 font-semibold block mt-1">
                     Ledger Status: {itinerary.paymentStatus}

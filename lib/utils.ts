@@ -108,3 +108,15 @@ export function resolveFlightDisplayDate(
   const chosen = dateCandidates.find(d => typeof d === 'string' && d.trim().length > 0);
   return chosen ? formatDateDMY(chosen.trim()) : '';
 }
+
+export const CURRENCY_OPTIONS = [
+  { code: 'INR', symbol: '₹', label: 'INR (₹) — Indian Rupee' },
+  { code: 'USD', symbol: '$', label: 'USD ($) — US Dollar' },
+  { code: 'EUR', symbol: '€', label: 'EUR (€) — Euro' },
+  { code: 'GBP', symbol: '£', label: 'GBP (£) — British Pound' },
+  { code: 'AED', symbol: 'AED ', label: 'AED — UAE Dirham' },
+  { code: 'SGD', symbol: 'S$', label: 'SGD (S$) — Singapore Dollar' },
+  { code: 'AUD', symbol: 'A$', label: 'AUD (A$) — Australian Dollar' },
+  { code: 'THB', symbol: '฿', label: 'THB (฿) — Thai Baht' },
+  { code: 'MYR', symbol: 'RM ', label: 'MYR (RM) — Malaysian Ringgit' },
+] as const;
