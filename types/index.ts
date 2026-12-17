@@ -314,6 +314,9 @@ export interface Itinerary {
   vehicleModel: string;
   vehicleCategory: string;
   customVehicle?: string;
+  customVehicleBrand?: string;
+  customVehicleModel?: string;
+  customVehicleCapacity?: string;
   vehicleDisplay: string;
   days: ItineraryDay[];
   includeHotels?: boolean;

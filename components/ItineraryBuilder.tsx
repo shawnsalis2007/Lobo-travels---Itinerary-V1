@@ -1302,12 +1302,29 @@ export default function ItineraryBuilder({
   };
 
   // Vehicle change handler
-  const handleVehicleChange = (brand: string, model: string, category: string, custom?: string) => {
+  const handleVehicleChange = (
+    brand: string,
+    model: string,
+    category: string,
+    custom?: string,
+    customFields?: { brand?: string; model?: string; capacity?: string }
+  ) => {
+    const isCustom = brand === 'Others' || brand === 'Other';
     let display = '';
     if (brand === 'Vehicle Not Selected Yet') {
       display = 'Vehicle Not Selected Yet';
-    } else if (brand === 'Other' && custom) {
-      display = custom;
+    } else if (isCustom) {
+      const cBrand = customFields?.brand ?? '';
+      const cModel = customFields?.model ?? '';
+      const cCap = customFields?.capacity ?? '';
+      const combined = [cBrand, cModel].map(s => s.trim()).filter(Boolean).join(' ') || (custom || '').trim();
+      if (combined) {
+        display = cCap.trim()
+          ? `${combined} (${cCap.trim()}) – Private Air-Conditioned ${category}`
+          : `${combined} – Private Air-Conditioned ${category}`;
+      } else {
+        display = `Custom ${category} – Private Air-Conditioned`;
+      }
     } else {
       display = `${brand} ${model} – Private Air-Conditioned ${category}`;
     }
@@ -1316,7 +1333,10 @@ export default function ItineraryBuilder({
       vehicleBrand: brand,
       vehicleModel: model,
       vehicleCategory: category,
-      customVehicle: custom,
+      customVehicle: isCustom ? custom : undefined,
+      customVehicleBrand: isCustom ? customFields?.brand : undefined,
+      customVehicleModel: isCustom ? customFields?.model : undefined,
+      customVehicleCapacity: isCustom ? customFields?.capacity : undefined,
       vehicleDisplay: display
     }));
   };
@@ -3814,26 +3834,37 @@ export default function ItineraryBuilder({
                   Vehicle Brand <span className="text-rose-500">*</span>
                 </label>
                 <select
-                  value={itinerary.vehicleBrand}
+                  value={itinerary.vehicleBrand === 'Other' ? 'Others' : itinerary.vehicleBrand}
                   onChange={(e) => {
                     const newBrand = e.target.value;
                     if (newBrand === 'Vehicle Not Selected Yet') {
                       handleVehicleChange('Vehicle Not Selected Yet', 'Pending Confirmation', 'Other', undefined);
                       return;
                     }
+                    if (newBrand === 'Others' || newBrand === 'Other') {
+                      handleVehicleChange('Others', 'Custom', itinerary.vehicleCategory || 'MUV', itinerary.customVehicle, {
+                        brand: itinerary.customVehicleBrand || '',
+                        model: itinerary.customVehicleModel || '',
+                        capacity: itinerary.customVehicleCapacity || ''
+                      });
+                      return;
+                    }
                     const brandObj = vehicles.find(v => v.brand === newBrand);
                     const firstModel = brandObj && brandObj.models.length > 0 ? brandObj.models[0] : '';
                     const cat = brandObj ? brandObj.category : 'MUV';
-                    handleVehicleChange(newBrand, firstModel, cat, itinerary.customVehicle);
+                    handleVehicleChange(newBrand, firstModel, cat, undefined);
                   }}
                   className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
                 >
                   <option value="Vehicle Not Selected Yet">Vehicle Not Selected Yet</option>
-                  {vehicles.filter(v => v.brand !== 'Vehicle Not Selected Yet').map((v) => (
-                    <option key={v.brand} value={v.brand}>
-                      {v.brand}
-                    </option>
-                  ))}
+                  {vehicles
+                    .filter(v => v.brand !== 'Vehicle Not Selected Yet' && v.brand !== 'Other' && v.brand !== 'Others')
+                    .map((v) => (
+                      <option key={v.brand} value={v.brand}>
+                        {v.brand}
+                      </option>
+                    ))}
+                  <option value="Others">Others</option>
                 </select>
               </div>
 
@@ -3849,18 +3880,14 @@ export default function ItineraryBuilder({
                   >
                     <option value="Pending Confirmation">To Be Decided / Pending</option>
                   </select>
-                ) : itinerary.vehicleBrand === 'Other' ? (
-                  <input
-                    type="text"
-                    placeholder="Enter custom vehicle"
-                    value={itinerary.customVehicle || ''}
-                    onChange={(e) => handleVehicleChange('Other', 'Custom', itinerary.vehicleCategory, e.target.value)}
-                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
-                  />
+                ) : itinerary.vehicleBrand === 'Others' || itinerary.vehicleBrand === 'Other' ? (
+                  <div className="px-3 py-2 text-sm bg-amber-50 border border-amber-200 rounded-lg text-amber-900 font-semibold">
+                    Custom Vehicle (Entered Below)
+                  </div>
                 ) : (
                   <select
                     value={itinerary.vehicleModel}
-                    onChange={(e) => handleVehicleChange(itinerary.vehicleBrand, e.target.value, itinerary.vehicleCategory, itinerary.customVehicle)}
+                    onChange={(e) => handleVehicleChange(itinerary.vehicleBrand, e.target.value, itinerary.vehicleCategory)}
                     className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
                   >
                     {availableModels.map((m) => (
@@ -3887,7 +3914,19 @@ export default function ItineraryBuilder({
                 ) : (
                   <select
                     value={itinerary.vehicleCategory}
-                    onChange={(e) => handleVehicleChange(itinerary.vehicleBrand, itinerary.vehicleModel, e.target.value, itinerary.customVehicle)}
+                    onChange={(e) =>
+                      handleVehicleChange(
+                        itinerary.vehicleBrand,
+                        itinerary.vehicleModel,
+                        e.target.value,
+                        itinerary.customVehicle,
+                        {
+                          brand: itinerary.customVehicleBrand,
+                          model: itinerary.customVehicleModel,
+                          capacity: itinerary.customVehicleCapacity
+                        }
+                      )
+                    }
                     className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
                   >
                     {['Sedan', 'MUV', 'SUV', 'Luxury', 'Tempo Traveller', 'Coach/Bus', 'Other'].map((cat) => (
@@ -3899,6 +3938,70 @@ export default function ItineraryBuilder({
                 )}
               </div>
             </div>
+
+            {(itinerary.vehicleBrand === 'Others' || itinerary.vehicleBrand === 'Other') && (
+              <div className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200 space-y-2.5">
+                <div className="text-[11px] font-bold text-amber-900 uppercase tracking-wider">
+                  Custom Vehicle Details
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Brand / Make <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g., Toyota, Force, Mercedes"
+                      value={itinerary.customVehicleBrand || ''}
+                      onChange={(e) =>
+                        handleVehicleChange('Others', 'Custom', itinerary.vehicleCategory, itinerary.customVehicle, {
+                          brand: e.target.value,
+                          model: itinerary.customVehicleModel || '',
+                          capacity: itinerary.customVehicleCapacity || ''
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-white border border-amber-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Vehicle Name / Model <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g., Crysta, Urbania, Tempo Traveller"
+                      value={itinerary.customVehicleModel || ''}
+                      onChange={(e) =>
+                        handleVehicleChange('Others', 'Custom', itinerary.vehicleCategory, itinerary.customVehicle, {
+                          brand: itinerary.customVehicleBrand || '',
+                          model: e.target.value,
+                          capacity: itinerary.customVehicleCapacity || ''
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-white border border-amber-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Seating Capacity / Type (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g., 12-Seater, Luxury Van"
+                      value={itinerary.customVehicleCapacity || ''}
+                      onChange={(e) =>
+                        handleVehicleChange('Others', 'Custom', itinerary.vehicleCategory, itinerary.customVehicle, {
+                          brand: itinerary.customVehicleBrand || '',
+                          model: itinerary.customVehicleModel || '',
+                          capacity: e.target.value
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-white border border-amber-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
