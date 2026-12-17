@@ -8746,7 +8746,7 @@ export default function ItineraryBuilder({
               })()}
 
               {/* Lump Sum Pricing / Cost Calculation Components (Hotel, Car/Vehicle, Flight) */}
-              {!itinerary.hotelTiersEnabled && (() => {
+              {!itinerary.hotelTiersEnabled && Boolean(itinerary.itemizedPriceSplit) && (() => {
                 const comps: LumpSumPricingComponents = {
                   hotel: itinerary.lumpSumComponents?.hotel !== false,
                   car: itinerary.lumpSumComponents?.car !== false,
