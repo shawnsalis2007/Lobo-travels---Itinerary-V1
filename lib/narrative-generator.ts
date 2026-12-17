@@ -529,12 +529,56 @@ export function generateAutoDayDescription(
     bullets.push(formatDepartureLogisticsNarrative(dep, day.destination, false));
   }
 
+  if (day.shoppingTimePermits === true) {
+    bullets.push('• Time for shopping, if time permits.');
+  } else if (day.shoppingTimePermits === false) {
+    bullets.push('• Time for shopping.');
+  }
+
+  if (day.leisureEnabled) {
+    const slot = day.leisureSlot || 'Morning';
+    bullets.push(`• ${slot} free at leisure.`);
+  }
+
   if (!day.departureDetails?.enabled) {
     const stayCity = day.overnightLocation || day.destination;
     bullets.push(`• Overnight stay in ${stayCity}.`);
   }
 
   return bullets.join('\n');
+}
+
+/**
+ * Updates or removes Shopping and Leisure bullets in an existing day description
+ * without wiping out manual edits or the Overnight stay line.
+ */
+export function syncShoppingAndLeisureDescription(description: string, day: ItineraryDay): string {
+  const lines = (description || '').split('\n');
+  const filtered = lines.filter((line) => {
+    const t = line.trim();
+    if (/^•?\s*(Time for shopping(,?\s*if time permits)?|Shopping\s*\(if time permits\))\.?$/i.test(t)) return false;
+    if (/^•?\s*(Morning|Afternoon|Evening)\s+free\s+at\s+leisure\.?$/i.test(t)) return false;
+    if (/^•?\s*Overnight\s+(stay\s+(at\s+your\s+designated\s+hotel\s+)?in|in)\s+/i.test(t)) return false;
+    return true;
+  });
+
+  // Remove trailing blank lines
+  while (filtered.length > 0 && filtered[filtered.length - 1].trim() === '') {
+    filtered.pop();
+  }
+
+  if (day.shoppingTimePermits === true) {
+    filtered.push('• Time for shopping, if time permits.');
+  } else if (day.shoppingTimePermits === false) {
+    filtered.push('• Time for shopping.');
+  }
+
+  if (day.leisureEnabled) {
+    const slot = day.leisureSlot || 'Morning';
+    filtered.push(`• ${slot} free at leisure.`);
+  }
+
+  return ensureOvernightStayText(filtered.join('\n'), day);
 }
 
 /**

@@ -99,7 +99,8 @@ import {
   syncArrivalDescription,
   syncDepartureDescription,
   formatArrivalLogisticsNarrative,
-  formatDepartureLogisticsNarrative
+  formatDepartureLogisticsNarrative,
+  syncShoppingAndLeisureDescription
 } from '@/lib/narrative-generator';
 
 export { 
@@ -6883,6 +6884,133 @@ export default function ItineraryBuilder({
                           </div>
                         </>
                       )}
+
+                      {/* Shopping & Leisure Controls */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {/* Shopping Toggle */}
+                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <span className="text-xs font-bold text-slate-900 block">
+                              Shopping
+                            </span>
+                            <span className="text-[10px] text-slate-500 block">
+                              {day.shoppingTimePermits
+                                ? 'Includes: "Time for shopping, if time permits."'
+                                : 'Includes: "Time for shopping."'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={!!day.shoppingTimePermits}
+                            aria-label={`Toggle Shopping (if time permits) for Day ${day.dayNumber}`}
+                            onClick={() => {
+                              const nextVal = !day.shoppingTimePermits;
+                              setItinerary(prev => ({
+                                ...prev,
+                                days: prev.days.map((d, idx) => {
+                                  if (idx !== dayIndex) return d;
+                                  const updated = { ...d, shoppingTimePermits: nextVal };
+                                  updated.description = syncShoppingAndLeisureDescription(d.description, updated);
+                                  return updated;
+                                })
+                              }));
+                            }}
+                            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-1 ${
+                              day.shoppingTimePermits ? 'bg-amber-500' : 'bg-slate-300'
+                            }`}
+                          >
+                            <span
+                              className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                                day.shoppingTimePermits ? 'translate-x-4' : 'translate-x-0'
+                              }`}
+                            />
+                          </button>
+                        </div>
+
+                        {/* Leisure Toggle & Time Slot */}
+                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <span className="text-xs font-bold text-slate-900 block">
+                                Leisure
+                              </span>
+                              <span className="text-[10px] text-slate-500 block">
+                                {day.leisureEnabled
+                                  ? `${day.leisureSlot || 'Morning'} free at leisure.`
+                                  : 'Add free leisure time slot'}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={!!day.leisureEnabled}
+                              aria-label={`Toggle Leisure for Day ${day.dayNumber}`}
+                              onClick={() => {
+                                const nextEnabled = !day.leisureEnabled;
+                                setItinerary(prev => ({
+                                  ...prev,
+                                  days: prev.days.map((d, idx) => {
+                                    if (idx !== dayIndex) return d;
+                                    const updated: ItineraryDay = {
+                                      ...d,
+                                      leisureEnabled: nextEnabled,
+                                      leisureSlot: d.leisureSlot || 'Morning'
+                                    };
+                                    updated.description = syncShoppingAndLeisureDescription(d.description, updated);
+                                    return updated;
+                                  })
+                                }));
+                              }}
+                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-1 ${
+                                day.leisureEnabled ? 'bg-amber-500' : 'bg-slate-300'
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                                  day.leisureEnabled ? 'translate-x-4' : 'translate-x-0'
+                                }`}
+                              />
+                            </button>
+                          </div>
+
+                          {day.leisureEnabled && (
+                            <div className="flex items-center gap-1.5 pt-1">
+                              {(['Morning', 'Afternoon', 'Evening'] as const).map((slot) => {
+                                const active = (day.leisureSlot || 'Morning') === slot;
+                                return (
+                                  <button
+                                    key={slot}
+                                    type="button"
+                                    onClick={() => {
+                                      setItinerary(prev => ({
+                                        ...prev,
+                                        days: prev.days.map((d, idx) => {
+                                          if (idx !== dayIndex) return d;
+                                          const updated: ItineraryDay = {
+                                            ...d,
+                                            leisureEnabled: true,
+                                            leisureSlot: slot
+                                          };
+                                          updated.description = syncShoppingAndLeisureDescription(d.description, updated);
+                                          return updated;
+                                        })
+                                      }));
+                                    }}
+                                    className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-bold transition ${
+                                      active
+                                        ? 'bg-amber-500 text-white shadow-2xs'
+                                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    {slot}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
 
                       {/* Day Narrative Description with AI & Re-sync */}
                       <div>

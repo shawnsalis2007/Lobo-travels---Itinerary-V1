@@ -228,6 +228,10 @@ export interface ItineraryDay {
   // Multi-city sightseeing in a single day
   isMultiCity?: boolean;
   cities?: CitySightseeing[];
+  // Shopping & Leisure options
+  shoppingTimePermits?: boolean;
+  leisureEnabled?: boolean;
+  leisureSlot?: 'Morning' | 'Afternoon' | 'Evening';
 }
 
 export interface ConnectingFlightLeg {
