@@ -529,19 +529,14 @@ export function generateAutoDayDescription(
     bullets.push(formatDepartureLogisticsNarrative(dep, day.destination, false));
   }
 
-  if (day.shoppingEnabled) {
-    const slotRaw = day.shoppingTimeOfDay || 'evening';
-    const slotLabel = slotRaw.charAt(0).toUpperCase() + slotRaw.slice(1);
-    bullets.push(
-      day.shoppingIfTimePermits
-        ? `• ${slotLabel} shopping (if time permits).`
-        : `• ${slotLabel} shopping.`
-    );
+  const shoppingBullet = formatShoppingBullet(day);
+  if (shoppingBullet) {
+    bullets.push(shoppingBullet);
   }
 
-  if (day.leisureEnabled) {
-    const slot = day.leisureSlot || 'Morning';
-    bullets.push(`• ${slot} free at leisure.`);
+  const leisureBullet = formatLeisureBullet(day);
+  if (leisureBullet) {
+    bullets.push(leisureBullet);
   }
 
   if (!day.departureDetails?.enabled) {
@@ -552,6 +547,20 @@ export function generateAutoDayDescription(
   return bullets.join('\n');
 }
 
+function formatShoppingBullet(day: ItineraryDay): string | null {
+  if (!day.shoppingEnabled) return null;
+  const slotLower = (day.shoppingTimeOfDay || 'evening').toLowerCase();
+  return day.shoppingIfTimePermits
+    ? `• Shopping if time permits in the ${slotLower}.`
+    : `• Shopping in the ${slotLower}.`;
+}
+
+function formatLeisureBullet(day: ItineraryDay): string | null {
+  if (!day.leisureEnabled) return null;
+  const slot = day.leisureSlot || 'Morning';
+  return `• ${slot} at leisure.`;
+}
+
 /**
  * Updates or removes Shopping and Leisure bullets in an existing day description
  * without wiping out manual edits or the Overnight stay line.
@@ -560,9 +569,10 @@ export function syncShoppingAndLeisureDescription(description: string, day: Itin
   const lines = (description || '').split('\n');
   const filtered = lines.filter((line) => {
     const t = line.trim();
+    if (/^•?\s*Shopping(\s+if time permits)?\s+in the\s+(morning|afternoon|evening)\.?$/i.test(t)) return false;
     if (/^•?\s*(Morning|Afternoon|Evening)\s+shopping(\s*\(if time permits\))?\.?$/i.test(t)) return false;
     if (/^•?\s*(Time for shopping(,?\s*if time permits)?|Shopping\s*\(if time permits\))\.?$/i.test(t)) return false;
-    if (/^•?\s*(Morning|Afternoon|Evening)\s+free\s+at\s+leisure\.?$/i.test(t)) return false;
+    if (/^•?\s*(Morning|Afternoon|Evening)\s+(free\s+)?at\s+leisure\.?$/i.test(t)) return false;
     if (/^•?\s*Overnight\s+(stay\s+(at\s+your\s+designated\s+hotel\s+)?in|in)\s+/i.test(t)) return false;
     return true;
   });
@@ -572,19 +582,14 @@ export function syncShoppingAndLeisureDescription(description: string, day: Itin
     filtered.pop();
   }
 
-  if (day.shoppingEnabled) {
-    const slotRaw = day.shoppingTimeOfDay || 'evening';
-    const slotLabel = slotRaw.charAt(0).toUpperCase() + slotRaw.slice(1);
-    filtered.push(
-      day.shoppingIfTimePermits
-        ? `• ${slotLabel} shopping (if time permits).`
-        : `• ${slotLabel} shopping.`
-    );
+  const shoppingBullet = formatShoppingBullet(day);
+  if (shoppingBullet) {
+    filtered.push(shoppingBullet);
   }
 
-  if (day.leisureEnabled) {
-    const slot = day.leisureSlot || 'Morning';
-    filtered.push(`• ${slot} free at leisure.`);
+  const leisureBullet = formatLeisureBullet(day);
+  if (leisureBullet) {
+    filtered.push(leisureBullet);
   }
 
   return ensureOvernightStayText(filtered.join('\n'), day);

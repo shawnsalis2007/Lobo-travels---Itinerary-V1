@@ -6999,7 +6999,7 @@ export default function ItineraryBuilder({
                               </span>
                               <span className="text-[10px] text-slate-500 block">
                                 {day.shoppingEnabled
-                                  ? `${((day.shoppingTimeOfDay || 'evening').charAt(0).toUpperCase() + (day.shoppingTimeOfDay || 'evening').slice(1))} shopping${day.shoppingIfTimePermits ? ' (if time permits)' : ''}.`
+                                  ? `Shopping${day.shoppingIfTimePermits ? ' if time permits' : ''} in the ${(day.shoppingTimeOfDay || 'evening').toLowerCase()}.`
                                   : 'Omitted from day schedule'}
                               </span>
                             </div>
@@ -7127,7 +7127,7 @@ export default function ItineraryBuilder({
                               </span>
                               <span className="text-[10px] text-slate-500 block">
                                 {day.leisureEnabled
-                                  ? `${day.leisureSlot || 'Morning'} free at leisure.`
+                                  ? `${day.leisureSlot || 'Morning'} at leisure.`
                                   : 'Add free leisure time slot'}
                               </span>
                             </div>
