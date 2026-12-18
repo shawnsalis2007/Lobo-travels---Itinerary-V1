@@ -6990,45 +6990,132 @@ export default function ItineraryBuilder({
 
                       {/* Shopping & Leisure Controls */}
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {/* Shopping Toggle */}
-                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <span className="text-xs font-bold text-slate-900 block">
-                              Shopping
-                            </span>
-                            <span className="text-[10px] text-slate-500 block">
-                              {day.shoppingTimePermits
-                                ? 'Includes: "Time for shopping, if time permits."'
-                                : 'Includes: "Time for shopping."'}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={!!day.shoppingTimePermits}
-                            aria-label={`Toggle Shopping (if time permits) for Day ${day.dayNumber}`}
-                            onClick={() => {
-                              const nextVal = !day.shoppingTimePermits;
-                              setItinerary(prev => ({
-                                ...prev,
-                                days: prev.days.map((d, idx) => {
-                                  if (idx !== dayIndex) return d;
-                                  const updated = { ...d, shoppingTimePermits: nextVal };
-                                  updated.description = syncShoppingAndLeisureDescription(d.description, updated);
-                                  return updated;
-                                })
-                              }));
-                            }}
-                            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-1 ${
-                              day.shoppingTimePermits ? 'bg-amber-500' : 'bg-slate-300'
-                            }`}
-                          >
-                            <span
-                              className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                                day.shoppingTimePermits ? 'translate-x-4' : 'translate-x-0'
+                        {/* Shopping Toggle & Options */}
+                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <span className="text-xs font-bold text-slate-900 block">
+                                Shopping
+                              </span>
+                              <span className="text-[10px] text-slate-500 block">
+                                {day.shoppingEnabled
+                                  ? `${((day.shoppingTimeOfDay || 'evening').charAt(0).toUpperCase() + (day.shoppingTimeOfDay || 'evening').slice(1))} shopping${day.shoppingIfTimePermits ? ' (if time permits)' : ''}.`
+                                  : 'Omitted from day schedule'}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={!!day.shoppingEnabled}
+                              aria-label={`Toggle Shopping for Day ${day.dayNumber}`}
+                              onClick={() => {
+                                const nextEnabled = !day.shoppingEnabled;
+                                setItinerary(prev => ({
+                                  ...prev,
+                                  days: prev.days.map((d, idx) => {
+                                    if (idx !== dayIndex) return d;
+                                    const updated: ItineraryDay = {
+                                      ...d,
+                                      shoppingEnabled: nextEnabled,
+                                      shoppingTimeOfDay: d.shoppingTimeOfDay || 'evening',
+                                      shoppingIfTimePermits: d.shoppingIfTimePermits ?? false
+                                    };
+                                    updated.description = syncShoppingAndLeisureDescription(d.description, updated);
+                                    return updated;
+                                  })
+                                }));
+                              }}
+                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-1 ${
+                                day.shoppingEnabled ? 'bg-amber-500' : 'bg-slate-300'
                               }`}
-                            />
-                          </button>
+                            >
+                              <span
+                                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                                  day.shoppingEnabled ? 'translate-x-4' : 'translate-x-0'
+                                }`}
+                              />
+                            </button>
+                          </div>
+
+                          {day.shoppingEnabled && (
+                            <div className="space-y-2 pt-1 border-t border-slate-200/80">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-semibold text-slate-700">
+                                  If time permits
+                                </span>
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={!!day.shoppingIfTimePermits}
+                                  aria-label={`Toggle If time permits for Day ${day.dayNumber} shopping`}
+                                  onClick={() => {
+                                    const nextPermits = !day.shoppingIfTimePermits;
+                                    setItinerary(prev => ({
+                                      ...prev,
+                                      days: prev.days.map((d, idx) => {
+                                        if (idx !== dayIndex) return d;
+                                        const updated: ItineraryDay = {
+                                          ...d,
+                                          shoppingEnabled: true,
+                                          shoppingTimeOfDay: d.shoppingTimeOfDay || 'evening',
+                                          shoppingIfTimePermits: nextPermits
+                                        };
+                                        updated.description = syncShoppingAndLeisureDescription(d.description, updated);
+                                        return updated;
+                                      })
+                                    }));
+                                  }}
+                                  className={`relative inline-flex h-4 w-8 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-1 ${
+                                    day.shoppingIfTimePermits ? 'bg-amber-500' : 'bg-slate-300'
+                                  }`}
+                                >
+                                  <span
+                                    className={`pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                                      day.shoppingIfTimePermits ? 'translate-x-4' : 'translate-x-0'
+                                    }`}
+                                  />
+                                </button>
+                              </div>
+
+                              <div className="flex items-center gap-1.5">
+                                {([
+                                  { value: 'morning', label: 'Morning' },
+                                  { value: 'afternoon', label: 'Afternoon' },
+                                  { value: 'evening', label: 'Evening' }
+                                ] as const).map((slot) => {
+                                  const active = (day.shoppingTimeOfDay || 'evening') === slot.value;
+                                  return (
+                                    <button
+                                      key={slot.value}
+                                      type="button"
+                                      onClick={() => {
+                                        setItinerary(prev => ({
+                                          ...prev,
+                                          days: prev.days.map((d, idx) => {
+                                            if (idx !== dayIndex) return d;
+                                            const updated: ItineraryDay = {
+                                              ...d,
+                                              shoppingEnabled: true,
+                                              shoppingTimeOfDay: slot.value
+                                            };
+                                            updated.description = syncShoppingAndLeisureDescription(d.description, updated);
+                                            return updated;
+                                          })
+                                        }));
+                                      }}
+                                      className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-bold transition ${
+                                        active
+                                          ? 'bg-amber-500 text-white shadow-2xs'
+                                          : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      {slot.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
                         </div>
 
                         {/* Leisure Toggle & Time Slot */}

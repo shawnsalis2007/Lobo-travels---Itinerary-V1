@@ -529,10 +529,14 @@ export function generateAutoDayDescription(
     bullets.push(formatDepartureLogisticsNarrative(dep, day.destination, false));
   }
 
-  if (day.shoppingTimePermits === true) {
-    bullets.push('• Time for shopping, if time permits.');
-  } else if (day.shoppingTimePermits === false) {
-    bullets.push('• Time for shopping.');
+  if (day.shoppingEnabled) {
+    const slotRaw = day.shoppingTimeOfDay || 'evening';
+    const slotLabel = slotRaw.charAt(0).toUpperCase() + slotRaw.slice(1);
+    bullets.push(
+      day.shoppingIfTimePermits
+        ? `• ${slotLabel} shopping (if time permits).`
+        : `• ${slotLabel} shopping.`
+    );
   }
 
   if (day.leisureEnabled) {
@@ -556,6 +560,7 @@ export function syncShoppingAndLeisureDescription(description: string, day: Itin
   const lines = (description || '').split('\n');
   const filtered = lines.filter((line) => {
     const t = line.trim();
+    if (/^•?\s*(Morning|Afternoon|Evening)\s+shopping(\s*\(if time permits\))?\.?$/i.test(t)) return false;
     if (/^•?\s*(Time for shopping(,?\s*if time permits)?|Shopping\s*\(if time permits\))\.?$/i.test(t)) return false;
     if (/^•?\s*(Morning|Afternoon|Evening)\s+free\s+at\s+leisure\.?$/i.test(t)) return false;
     if (/^•?\s*Overnight\s+(stay\s+(at\s+your\s+designated\s+hotel\s+)?in|in)\s+/i.test(t)) return false;
@@ -567,10 +572,14 @@ export function syncShoppingAndLeisureDescription(description: string, day: Itin
     filtered.pop();
   }
 
-  if (day.shoppingTimePermits === true) {
-    filtered.push('• Time for shopping, if time permits.');
-  } else if (day.shoppingTimePermits === false) {
-    filtered.push('• Time for shopping.');
+  if (day.shoppingEnabled) {
+    const slotRaw = day.shoppingTimeOfDay || 'evening';
+    const slotLabel = slotRaw.charAt(0).toUpperCase() + slotRaw.slice(1);
+    filtered.push(
+      day.shoppingIfTimePermits
+        ? `• ${slotLabel} shopping (if time permits).`
+        : `• ${slotLabel} shopping.`
+    );
   }
 
   if (day.leisureEnabled) {

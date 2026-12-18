@@ -229,6 +229,9 @@ export interface ItineraryDay {
   isMultiCity?: boolean;
   cities?: CitySightseeing[];
   // Shopping & Leisure options
+  shoppingEnabled?: boolean;
+  shoppingIfTimePermits?: boolean;
+  shoppingTimeOfDay?: 'morning' | 'afternoon' | 'evening';
   shoppingTimePermits?: boolean;
   leisureEnabled?: boolean;
   leisureSlot?: 'Morning' | 'Afternoon' | 'Evening';
