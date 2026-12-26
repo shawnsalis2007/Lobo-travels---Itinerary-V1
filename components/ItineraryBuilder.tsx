@@ -879,14 +879,19 @@ export default function ItineraryBuilder({
     setItinerary(prev => {
       const activeKey = tier === '3_star' ? 'threeStar' : tier === '5_star' ? 'fiveStar' : 'fourStar';
       const tierPricing = prev.pricingTiers?.[activeKey];
-      const newTotal = tierPricing?.totalCost || prev.totalCost;
+      const activeOptIdx = tierPricing?.activeOptionIndex ?? 0;
+      const optionTotal = prev.hotelConfigMode === 'category_wise'
+        ? tierPricing?.optionPrices?.[`opt-${activeOptIdx}`]
+        : undefined;
+      const newTotal = optionTotal ?? tierPricing?.totalCost ?? prev.totalCost;
       const newTransport = tierPricing?.transportCost ?? prev.transportRate;
       const newAccommodation = tierPricing?.accommodationCost ?? Math.max(0, newTotal - (newTransport || 0));
       const payment = computePayment(newTotal, prev.advancePaid);
 
       const updatedDays = prev.days.map(d => {
-        if (!d.hotelTiers) return d;
-        const tierHotel = d.hotelTiers[activeKey];
+        const tierHotel = prev.hotelConfigMode === 'category_wise'
+          ? (d.categoryWiseHotels?.[activeKey]?.[activeOptIdx] || d.categoryWiseHotels?.[activeKey]?.[0] || d.hotelTiers?.[activeKey])
+          : d.hotelTiers?.[activeKey];
         if (tierHotel) {
           return { ...d, hotel: tierHotel };
         }
@@ -984,7 +989,24 @@ export default function ItineraryBuilder({
       };
 
       updatedDays[dayIndex] = targetDay;
-      return { ...prev, days: updatedDays };
+
+      const currentPricingTiers = prev.pricingTiers || {};
+      const existingTier: TierPricingData = { ...(currentPricingTiers[tier] || { totalCost: prev.totalCost || 0 }) };
+      const existingLabels = existingTier.optionLabels || ['Option 1'];
+      const syncedLabels = [...existingLabels];
+      while (syncedLabels.length < currentTierOptions.length) {
+        syncedLabels.push(`Option ${syncedLabels.length + 1}`);
+      }
+      existingTier.optionLabels = syncedLabels;
+
+      return {
+        ...prev,
+        days: updatedDays,
+        pricingTiers: {
+          ...currentPricingTiers,
+          [tier]: existingTier,
+        },
+      };
     });
   };
 
@@ -1178,13 +1200,160 @@ export default function ItineraryBuilder({
     });
   };
 
+  const getTierOptionSlots = (state: Itinerary, tierKey: 'threeStar' | 'fourStar' | 'fiveStar') => {
+    const savedLabels = state.pricingTiers?.[tierKey]?.optionLabels || [];
+    const maxDayLen = state.days.reduce((max, d) => {
+      if (d.departureDetails?.enabled || d.excludeHotel) return max;
+      const len = d.categoryWiseHotels?.[tierKey]?.length || 0;
+      return Math.max(max, len);
+    }, 0);
+    const count = Math.max(1, savedLabels.length, maxDayLen);
+    const labels = Array.from({ length: count }, (_, i) => savedLabels[i]?.trim() || `Option ${i + 1}`);
+    return { count, labels };
+  };
+
+  const handleAddTierCategorySlot = (tierKey: 'threeStar' | 'fourStar' | 'fiveStar') => {
+    const star = tierKey === 'threeStar' ? 3 : tierKey === 'fourStar' ? 4 : 5;
+    setItinerary(prev => {
+      const { count, labels } = getTierOptionSlots(prev, tierKey);
+      const nextLabel = `Option ${count + 1}`;
+      const newLabels = [...labels, nextLabel];
+      const currentPricingTiers = prev.pricingTiers || {};
+      const existingTier: TierPricingData = { ...(currentPricingTiers[tierKey] || { totalCost: 0 }) };
+      existingTier.optionLabels = newLabels;
+
+      // Sync days so each non-excluded overnight day has a corresponding option slot ready
+      const updatedDays = prev.days.map(d => {
+        if (d.departureDetails?.enabled || d.excludeHotel) return d;
+        const currentCatWise = d.categoryWiseHotels || {};
+        const list = currentCatWise[tierKey] && currentCatWise[tierKey]!.length > 0
+          ? [...currentCatWise[tierKey]!]
+          : d.hotelTiers?.[tierKey]
+            ? [{ ...d.hotelTiers[tierKey]! }]
+            : [{
+                name: '',
+                city: d.overnightLocation,
+                roomCategory: star === 3 ? 'Standard Room' : star === 5 ? 'Luxury Suite' : 'Deluxe Room',
+                mealPlan: 'Breakfast Included (CP)',
+                starCategory: star,
+              }];
+        while (list.length < newLabels.length) {
+          const city = d.overnightLocation || d.destination;
+          const cityHotels = hotels.filter(h => h.city.toLowerCase() === city.toLowerCase() && h.starCategory === star);
+          const unused = cityHotels.find(h => !list.some(opt => opt.hotelId === h.id));
+          list.push({
+            hotelId: unused?.id,
+            name: unused?.name || '',
+            city,
+            roomCategory: unused?.roomCategories?.[0] || (star === 3 ? 'Standard Room' : star === 5 ? 'Luxury Suite' : 'Deluxe Room'),
+            mealPlan: unused?.mealPlans?.[0] || 'Breakfast Included (CP)',
+            starCategory: star,
+          });
+        }
+        return {
+          ...d,
+          categoryWiseHotels: {
+            ...currentCatWise,
+            [tierKey]: list,
+          },
+        };
+      });
+
+      return {
+        ...prev,
+        days: updatedDays,
+        pricingTiers: {
+          ...currentPricingTiers,
+          [tierKey]: existingTier,
+        },
+      };
+    });
+  };
+
+  const handleRenameTierCategorySlot = (
+    tierKey: 'threeStar' | 'fourStar' | 'fiveStar',
+    slotIdx: number,
+    newLabel: string
+  ) => {
+    setItinerary(prev => {
+      const { labels } = getTierOptionSlots(prev, tierKey);
+      const nextLabels = [...labels];
+      nextLabels[slotIdx] = newLabel;
+      const currentPricingTiers = prev.pricingTiers || {};
+      const existingTier: TierPricingData = { ...(currentPricingTiers[tierKey] || { totalCost: 0 }) };
+      existingTier.optionLabels = nextLabels;
+      return {
+        ...prev,
+        pricingTiers: {
+          ...currentPricingTiers,
+          [tierKey]: existingTier,
+        },
+      };
+    });
+  };
+
+  const handleRemoveTierCategorySlot = (
+    tierKey: 'threeStar' | 'fourStar' | 'fiveStar',
+    slotIdx: number
+  ) => {
+    setItinerary(prev => {
+      const { count, labels } = getTierOptionSlots(prev, tierKey);
+      if (count <= 1) return prev;
+      const nextLabels = labels.filter((_, idx) => idx !== slotIdx);
+      const currentPricingTiers = prev.pricingTiers || {};
+      const existingTier: TierPricingData = { ...(currentPricingTiers[tierKey] || { totalCost: 0 }) };
+      existingTier.optionLabels = nextLabels;
+
+      // Re-index optionPrices after slot removal
+      const nextOptionPrices: Record<string, number> = {};
+      for (let i = 0; i < count; i++) {
+        if (i === slotIdx) continue;
+        const val = existingTier.optionPrices?.[`opt-${i}`];
+        if (val !== undefined) {
+          const newIdx = i > slotIdx ? i - 1 : i;
+          nextOptionPrices[`opt-${newIdx}`] = val;
+        }
+      }
+      existingTier.optionPrices = nextOptionPrices;
+
+      const prevActive = existingTier.activeOptionIndex ?? 0;
+      const nextActive = prevActive === slotIdx ? 0 : prevActive > slotIdx ? prevActive - 1 : prevActive;
+      existingTier.activeOptionIndex = nextActive;
+      existingTier.activeOptionKey = `opt-${nextActive}`;
+
+      const updatedDays = prev.days.map(d => {
+        const currentCatWise = d.categoryWiseHotels || {};
+        const list = currentCatWise[tierKey] ? [...currentCatWise[tierKey]!] : [];
+        if (list.length > slotIdx && list.length > 1) {
+          list.splice(slotIdx, 1);
+          return {
+            ...d,
+            categoryWiseHotels: {
+              ...currentCatWise,
+              [tierKey]: list,
+            },
+          };
+        }
+        return d;
+      });
+
+      return {
+        ...prev,
+        days: updatedDays,
+        pricingTiers: {
+          ...currentPricingTiers,
+          [tierKey]: existingTier,
+        },
+      };
+    });
+  };
+
   const handleCategoryOptionPriceChange = (
     tierKey: 'threeStar' | 'fourStar' | 'fiveStar',
-    dayNumber: number,
-    hotelIdx: number,
+    optIdx: number,
     price: number
   ) => {
-    const optionKey = `${dayNumber}::${hotelIdx}`;
+    const optionKey = `opt-${optIdx}`;
     setItinerary(prev => {
       const currentPricingTiers = prev.pricingTiers || {
         threeStar: { totalCost: 0, transportCost: 0, accommodationCost: 0 },
@@ -1194,51 +1363,34 @@ export default function ItineraryBuilder({
       const tierData: TierPricingData = {
         ...(currentPricingTiers[tierKey] || { totalCost: 0, transportCost: 0, accommodationCost: 0 }),
       };
-      const optionPrices = { ...(tierData.optionPrices || {}), [optionKey]: price };
-      tierData.optionPrices = optionPrices;
+      tierData.optionPrices = { ...(tierData.optionPrices || {}), [optionKey]: price };
 
-      // Sync price onto matching DayHotelSelection
-      const updatedDays = prev.days.map(d => {
-        if (d.dayNumber !== dayNumber || !d.categoryWiseHotels?.[tierKey]) return d;
-        const list = [...(d.categoryWiseHotels[tierKey] || [])];
-        if (!list[hotelIdx]) return d;
-        list[hotelIdx] = { ...list[hotelIdx], price };
-        return {
-          ...d,
-          categoryWiseHotels: {
-            ...d.categoryWiseHotels,
-            [tierKey]: list,
-          },
-        };
-      });
-
-      const isActiveOption =
-        tierData.activeOptionKey === optionKey || (!tierData.activeOptionKey && hotelIdx === 0);
+      const activeIdx = tierData.activeOptionIndex ?? 0;
+      const isActiveOption = activeIdx === optIdx;
 
       if (isActiveOption) {
-        tierData.activeOptionKey = tierData.activeOptionKey || optionKey;
-        tierData.accommodationCost = price;
-        tierData.totalCost = (tierData.transportCost || 0) + price + (tierData.flightCost || 0);
+        tierData.activeOptionIndex = optIdx;
+        tierData.activeOptionKey = optionKey;
+        tierData.totalCost = price;
+        tierData.accommodationCost = Math.max(0, price - (tierData.transportCost || 0) - (tierData.flightCost || 0));
       }
 
       const updatedPricingTiers = { ...currentPricingTiers, [tierKey]: tierData };
       const activeTierKey = prev.selectedHotelTier === '3_star' ? 'threeStar' : prev.selectedHotelTier === '5_star' ? 'fiveStar' : 'fourStar';
 
       if (tierKey === activeTierKey && isActiveOption) {
-        const payment = computePayment(tierData.totalCost, prev.advancePaid);
+        const payment = computePayment(price, prev.advancePaid);
         return {
           ...prev,
-          days: updatedDays,
           pricingTiers: updatedPricingTiers,
-          totalCost: tierData.totalCost,
-          accommodationRate: price,
+          totalCost: price,
+          accommodationRate: tierData.accommodationCost,
           ...payment,
         };
       }
 
       return {
         ...prev,
-        days: updatedDays,
         pricingTiers: updatedPricingTiers,
       };
     });
@@ -1246,11 +1398,10 @@ export default function ItineraryBuilder({
 
   const handleSelectCategoryOption = (
     tierKey: 'threeStar' | 'fourStar' | 'fiveStar',
-    dayNumber: number,
-    hotelIdx: number,
+    optIdx: number,
     fallbackPrice?: number
   ) => {
-    const optionKey = `${dayNumber}::${hotelIdx}`;
+    const optionKey = `opt-${optIdx}`;
     const starTier: HotelStarTier = tierKey === 'threeStar' ? '3_star' : tierKey === 'fiveStar' ? '5_star' : '4_star';
     setItinerary(prev => {
       const currentPricingTiers = prev.pricingTiers || {
@@ -1261,20 +1412,29 @@ export default function ItineraryBuilder({
       const tierData: TierPricingData = {
         ...(currentPricingTiers[tierKey] || { totalCost: 0, transportCost: 0, accommodationCost: 0 }),
       };
+      tierData.activeOptionIndex = optIdx;
       tierData.activeOptionKey = optionKey;
-      const optPrice = tierData.optionPrices?.[optionKey] ?? fallbackPrice ?? tierData.accommodationCost ?? 0;
-      tierData.accommodationCost = optPrice;
-      tierData.totalCost = (tierData.transportCost || 0) + optPrice + (tierData.flightCost || 0);
+      const optPrice = tierData.optionPrices?.[optionKey] ?? fallbackPrice ?? tierData.totalCost ?? 0;
+      tierData.totalCost = optPrice;
+      tierData.accommodationCost = Math.max(0, optPrice - (tierData.transportCost || 0) - (tierData.flightCost || 0));
+
+      // Sync active option's hotel per day onto day.hotel for Single-Tier & Voucher compatibility
+      const updatedDays = prev.days.map(d => {
+        const catHotel = d.categoryWiseHotels?.[tierKey]?.[optIdx] || d.categoryWiseHotels?.[tierKey]?.[0];
+        if (!catHotel) return d;
+        return { ...d, hotel: catHotel };
+      });
 
       const updatedPricingTiers = { ...currentPricingTiers, [tierKey]: tierData };
-      const payment = computePayment(tierData.totalCost, prev.advancePaid);
+      const payment = computePayment(optPrice, prev.advancePaid);
       return {
         ...prev,
+        days: updatedDays,
         selectedHotelTier: starTier,
         pricingTiers: updatedPricingTiers,
-        totalCost: tierData.totalCost,
+        totalCost: optPrice,
         transportRate: tierData.transportCost,
-        accommodationRate: optPrice,
+        accommodationRate: tierData.accommodationCost,
         ...payment,
       };
     });
@@ -5050,6 +5210,90 @@ export default function ItineraryBuilder({
                 </div>
               </div>
             )}
+
+            {/* Category Option Slots Manager (Step 3 Header — Category-Wise Mode) */}
+            {itinerary.hotelTiersEnabled && itinerary.hotelConfigMode === 'category_wise' && (() => {
+              const enabledTiers = itinerary.enabledHotelTiers || { star3: true, star4: true, star5: true };
+              const tiersToConfigure: Array<{
+                tierKey: 'threeStar' | 'fourStar' | 'fiveStar';
+                title: string;
+                badgeClass: string;
+                buttonClass: string;
+              }> = [
+                ...(enabledTiers.star3 !== false
+                  ? [{ tierKey: 'threeStar' as const, title: '3★ Comfort Options', badgeClass: 'border-amber-200 bg-amber-50/60', buttonClass: 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300' }]
+                  : []),
+                ...(enabledTiers.star4 !== false
+                  ? [{ tierKey: 'fourStar' as const, title: '4★ Deluxe Options', badgeClass: 'border-blue-200 bg-blue-50/60', buttonClass: 'bg-blue-100 hover:bg-blue-200 text-blue-900 border-blue-300' }]
+                  : []),
+                ...(enabledTiers.star5 !== false
+                  ? [{ tierKey: 'fiveStar' as const, title: '5★ Luxury Options', badgeClass: 'border-purple-200 bg-purple-50/60', buttonClass: 'bg-purple-100 hover:bg-purple-200 text-purple-900 border-purple-300' }]
+                  : []),
+              ];
+
+              if (tiersToConfigure.length === 0) return null;
+
+              return (
+                <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                      Category / Option Slots per Star Tier
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      Define option slots (e.g., Option 1, Option 2, 4★ Standard) — assign hotels per day below and enter one package rate per option in Step 4.
+                    </span>
+                  </div>
+
+                  <div className={`grid grid-cols-1 ${tiersToConfigure.length >= 2 ? 'md:grid-cols-2' : ''} ${tiersToConfigure.length === 3 ? 'xl:grid-cols-3' : ''} gap-3`}>
+                    {tiersToConfigure.map(cfg => {
+                      const { labels } = getTierOptionSlots(itinerary, cfg.tierKey);
+                      return (
+                        <div key={cfg.tierKey} className={`p-3 rounded-xl border ${cfg.badgeClass} space-y-2`}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-extrabold text-slate-900">{cfg.title}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleAddTierCategorySlot(cfg.tierKey)}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition ${cfg.buttonClass}`}
+                            >
+                              <Plus className="w-3 h-3" />
+                              <span>Add Option</span>
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {labels.map((lbl, idx) => (
+                              <div
+                                key={idx}
+                                className="inline-flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1 shadow-2xs"
+                              >
+                                <span className="text-[10px] font-black text-slate-400">#{idx + 1}</span>
+                                <input
+                                  type="text"
+                                  value={lbl}
+                                  onChange={(e) => handleRenameTierCategorySlot(cfg.tierKey, idx, e.target.value)}
+                                  placeholder={`Option ${idx + 1}`}
+                                  className="w-24 sm:w-28 text-[11px] font-bold text-slate-800 bg-transparent focus:outline-none"
+                                />
+                                {labels.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveTierCategorySlot(cfg.tierKey, idx)}
+                                    className="text-slate-400 hover:text-rose-600 transition"
+                                    title="Remove option slot"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Days List */}
@@ -7484,16 +7728,20 @@ export default function ItineraryBuilder({
                                     </div>
 
                                     {/* If Category-Wise Mode: Render multiple options */}
-                                    {isCategoryWise ? (
+                                     {isCategoryWise ? (
                                       <div className="space-y-2">
-                                        {(day.categoryWiseHotels?.threeStar && day.categoryWiseHotels.threeStar.length > 0
-                                          ? day.categoryWiseHotels.threeStar
-                                          : [day.hotelTiers?.threeStar || { name: '', city: day.overnightLocation, roomCategory: 'Standard Room', mealPlan: 'Breakfast Included (CP)', starCategory: 3 }]
-                                        ).map((opt, optIdx) => (
+                                        {(() => {
+                                          const slotInfo = getTierOptionSlots(itinerary, 'threeStar');
+                                          const rawList = day.categoryWiseHotels?.threeStar && day.categoryWiseHotels.threeStar.length > 0
+                                            ? day.categoryWiseHotels.threeStar
+                                            : [day.hotelTiers?.threeStar || { name: '', city: day.overnightLocation, roomCategory: 'Standard Room', mealPlan: 'Breakfast Included (CP)', starCategory: 3 }];
+                                          const displayCount = Math.max(slotInfo.count, rawList.length);
+                                          return Array.from({ length: displayCount }, (_, i) => rawList[i] || { name: '', city: day.overnightLocation, roomCategory: 'Standard Room', mealPlan: 'Breakfast Included (CP)', starCategory: 3 });
+                                        })().map((opt, optIdx) => (
                                           <div key={optIdx} className="p-2 rounded bg-amber-50/40 border border-amber-200/60 space-y-1.5">
                                             <div className="flex items-center justify-between">
                                               <span className="text-[10px] font-extrabold text-amber-900 uppercase">
-                                                Option {optIdx + 1}
+                                                {itinerary.pricingTiers?.threeStar?.optionLabels?.[optIdx]?.trim() || `Option ${optIdx + 1}`}
                                               </span>
                                               {optIdx > 0 && (
                                                 <button
@@ -7641,14 +7889,18 @@ export default function ItineraryBuilder({
                                     {/* If Category-Wise Mode: Render multiple options */}
                                     {isCategoryWise ? (
                                       <div className="space-y-2">
-                                        {(day.categoryWiseHotels?.fourStar && day.categoryWiseHotels.fourStar.length > 0
-                                          ? day.categoryWiseHotels.fourStar
-                                          : [day.hotelTiers?.fourStar || { name: '', city: day.overnightLocation, roomCategory: 'Deluxe Room', mealPlan: 'Breakfast Included (CP)', starCategory: 4 }]
-                                        ).map((opt, optIdx) => (
+                                        {(() => {
+                                          const slotInfo = getTierOptionSlots(itinerary, 'fourStar');
+                                          const rawList = day.categoryWiseHotels?.fourStar && day.categoryWiseHotels.fourStar.length > 0
+                                            ? day.categoryWiseHotels.fourStar
+                                            : [day.hotelTiers?.fourStar || { name: '', city: day.overnightLocation, roomCategory: 'Deluxe Room', mealPlan: 'Breakfast Included (CP)', starCategory: 4 }];
+                                          const displayCount = Math.max(slotInfo.count, rawList.length);
+                                          return Array.from({ length: displayCount }, (_, i) => rawList[i] || { name: '', city: day.overnightLocation, roomCategory: 'Deluxe Room', mealPlan: 'Breakfast Included (CP)', starCategory: 4 });
+                                        })().map((opt, optIdx) => (
                                           <div key={optIdx} className="p-2 rounded bg-blue-50/40 border border-blue-200/60 space-y-1.5">
                                             <div className="flex items-center justify-between">
                                               <span className="text-[10px] font-extrabold text-blue-900 uppercase">
-                                                Option {optIdx + 1}
+                                                {itinerary.pricingTiers?.fourStar?.optionLabels?.[optIdx]?.trim() || `Option ${optIdx + 1}`}
                                               </span>
                                               {optIdx > 0 && (
                                                 <button
@@ -7796,14 +8048,18 @@ export default function ItineraryBuilder({
                                     {/* If Category-Wise Mode: Render multiple options */}
                                     {isCategoryWise ? (
                                       <div className="space-y-2">
-                                        {(day.categoryWiseHotels?.fiveStar && day.categoryWiseHotels.fiveStar.length > 0
-                                          ? day.categoryWiseHotels.fiveStar
-                                          : [day.hotelTiers?.fiveStar || { name: '', city: day.overnightLocation, roomCategory: 'Luxury Suite', mealPlan: 'Breakfast Included (CP)', starCategory: 5 }]
-                                        ).map((opt, optIdx) => (
+                                        {(() => {
+                                          const slotInfo = getTierOptionSlots(itinerary, 'fiveStar');
+                                          const rawList = day.categoryWiseHotels?.fiveStar && day.categoryWiseHotels.fiveStar.length > 0
+                                            ? day.categoryWiseHotels.fiveStar
+                                            : [day.hotelTiers?.fiveStar || { name: '', city: day.overnightLocation, roomCategory: 'Luxury Suite', mealPlan: 'Breakfast Included (CP)', starCategory: 5 }];
+                                          const displayCount = Math.max(slotInfo.count, rawList.length);
+                                          return Array.from({ length: displayCount }, (_, i) => rawList[i] || { name: '', city: day.overnightLocation, roomCategory: 'Luxury Suite', mealPlan: 'Breakfast Included (CP)', starCategory: 5 });
+                                        })().map((opt, optIdx) => (
                                           <div key={optIdx} className="p-2 rounded bg-purple-50/40 border border-purple-200/60 space-y-1.5">
                                             <div className="flex items-center justify-between">
                                               <span className="text-[10px] font-extrabold text-purple-900 uppercase">
-                                                Option {optIdx + 1}
+                                                {itinerary.pricingTiers?.fiveStar?.optionLabels?.[optIdx]?.trim() || `Option ${optIdx + 1}`}
                                               </span>
                                               {optIdx > 0 && (
                                                 <button
@@ -8758,9 +9014,12 @@ export default function ItineraryBuilder({
                 </label>
               </div>
 
-              {/* Multi-Tiered Package Pricing Matrix (If hotel tiers enabled) */}
+              {/* Multi-Tiered & Category-Wise Package Pricing Matrix (If hotel tiers enabled) */}
               {itinerary.hotelTiersEnabled && (() => {
                 const enabledTiers = itinerary.enabledHotelTiers || { star3: true, star4: true, star5: true };
+                const currSym = itinerary.currencySymbol || '₹';
+                const currCode = itinerary.currency || 'INR';
+                const isCategoryWise = itinerary.hotelConfigMode === 'category_wise';
                 const availableQuoteTiers = (['3_star', '4_star', '5_star'] as HotelStarTier[]).filter(t => {
                   if (t === '3_star') return enabledTiers.star3 !== false;
                   if (t === '4_star') return enabledTiers.star4 !== false;
@@ -8770,19 +9029,79 @@ export default function ItineraryBuilder({
                 const enabledCount = (enabledTiers.star3 !== false ? 1 : 0) + (enabledTiers.star4 !== false ? 1 : 0) + (enabledTiers.star5 !== false ? 1 : 0);
                 const pricingGridClass = enabledCount === 1 ? 'grid-cols-1' : enabledCount === 2 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1 md:grid-cols-3';
 
+                const tierMetaList: Array<{
+                  tierKey: 'threeStar' | 'fourStar' | 'fiveStar';
+                  starTier: HotelStarTier;
+                  title: string;
+                  shortStar: string;
+                  enabled: boolean;
+                  activeCardBorder: string;
+                  activeBadgeClass: string;
+                  starIconClass: string;
+                  titleTextClass: string;
+                  focusRingClass: string;
+                  optionActiveClass: string;
+                  optionButtonClass: string;
+                }> = [
+                  {
+                    tierKey: 'threeStar',
+                    starTier: '3_star',
+                    title: '3-Star Comfort Package',
+                    shortStar: '3★',
+                    enabled: enabledTiers.star3 !== false,
+                    activeCardBorder: 'border-amber-500 bg-amber-50/30 shadow-md ring-2 ring-amber-400/40',
+                    activeBadgeClass: 'bg-amber-500 text-slate-950',
+                    starIconClass: 'text-amber-500 fill-amber-500',
+                    titleTextClass: 'text-amber-900',
+                    focusRingClass: 'focus:ring-amber-500',
+                    optionActiveClass: 'border-amber-500 bg-amber-50/60 shadow-sm',
+                    optionButtonClass: 'bg-amber-500 text-slate-950',
+                  },
+                  {
+                    tierKey: 'fourStar',
+                    starTier: '4_star',
+                    title: '4-Star Deluxe Package',
+                    shortStar: '4★',
+                    enabled: enabledTiers.star4 !== false,
+                    activeCardBorder: 'border-blue-500 bg-blue-50/30 shadow-md ring-2 ring-blue-400/40',
+                    activeBadgeClass: 'bg-blue-600 text-white',
+                    starIconClass: 'text-blue-500 fill-blue-500',
+                    titleTextClass: 'text-blue-900',
+                    focusRingClass: 'focus:ring-blue-500',
+                    optionActiveClass: 'border-blue-500 bg-blue-50/60 shadow-sm',
+                    optionButtonClass: 'bg-blue-600 text-white',
+                  },
+                  {
+                    tierKey: 'fiveStar',
+                    starTier: '5_star',
+                    title: '5-Star Luxury Package',
+                    shortStar: '5★',
+                    enabled: enabledTiers.star5 !== false,
+                    activeCardBorder: 'border-purple-500 bg-purple-50/30 shadow-md ring-2 ring-purple-400/40',
+                    activeBadgeClass: 'bg-purple-600 text-white',
+                    starIconClass: 'text-purple-500 fill-purple-500',
+                    titleTextClass: 'text-purple-900',
+                    focusRingClass: 'focus:ring-purple-500',
+                    optionActiveClass: 'border-purple-500 bg-purple-50/60 shadow-sm',
+                    optionButtonClass: 'bg-purple-600 text-white',
+                  },
+                ];
+
                 return (
                   <div className="p-5 rounded-2xl bg-gradient-to-br from-amber-50/50 via-white to-slate-50 border border-amber-200 space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-200/80 pb-3">
                       <div>
                         <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
                           <Layers className="w-4 h-4 text-amber-600" />
-                          Multi-Tiered Package Pricing Matrix
+                          {isCategoryWise ? 'Category-Wise & Tiered Package Pricing' : 'Multi-Tiered Package Pricing Matrix'}
                         </h3>
                         <p className="text-[11px] text-slate-500">
-                          Set comparative quotes for each enabled star rating tier. Clicking a tier selects it as the active proposal quote.
+                          {isCategoryWise
+                            ? 'Enter one package rate per category option under each enabled star tier. Select an option to set the active proposal quote.'
+                            : 'Set comparative quotes for each enabled star rating tier. Clicking a tier selects it as the active proposal quote.'}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-amber-200 text-xs">
+                      <div className="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-amber-200 text-xs flex-wrap">
                         <span className="text-[10px] font-bold text-slate-500 px-1.5">Active Quote:</span>
                         {availableQuoteTiers.map(t => (
                           <button
@@ -8802,402 +9121,163 @@ export default function ItineraryBuilder({
                     </div>
 
                     <div className={`grid ${pricingGridClass} gap-4`}>
-                      {/* 3-Star Comfort Package */}
-                      {enabledTiers.star3 !== false && (
-                        <div className={`p-4 rounded-xl border-2 transition ${
-                          itinerary.selectedHotelTier === '3_star'
-                            ? 'border-amber-500 bg-amber-50/30 shadow-md ring-2 ring-amber-400/40'
-                            : 'border-slate-200 bg-white hover:border-slate-300'
-                        }`}>
-                          <div className="flex items-center justify-between mb-3">
-                            <span className="font-black text-xs text-amber-900 flex items-center gap-1">
-                              <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                              3-Star Comfort Package
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleSelectHotelTier('3_star')}
-                              className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
-                                itinerary.selectedHotelTier === '3_star'
-                                  ? 'bg-amber-500 text-slate-950'
-                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                              }`}
-                            >
-                              {itinerary.selectedHotelTier === '3_star' ? '✓ Active Quote' : 'Set Active'}
-                            </button>
-                          </div>
-
-                          <div className="space-y-2.5">
-                            <div>
-                              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                                Total 3★ Package Rate (INR)
-                              </label>
-                              <div className="relative">
-                                <span className="absolute left-2.5 top-1.5 font-bold text-slate-400 text-xs">₹</span>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="500"
-                                  value={itinerary.pricingTiers?.threeStar?.totalCost || 0}
-                                  onChange={(e) => handleTierPricingChange('threeStar', 'totalCost', parseFloat(e.target.value) || 0)}
-                                  className="w-full pl-6 pr-2 py-1.5 text-sm font-black bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                                />
-                              </div>
-                            </div>
-
-                            {itinerary.itemizedPriceSplit && (
-                              <div className="space-y-2 pt-2 border-t border-slate-100 text-xs">
-                                <div>
-                                  <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
-                                    Transport & Logistics Rate (₹)
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="500"
-                                    value={itinerary.pricingTiers?.threeStar?.transportCost ?? 0}
-                                    onChange={(e) => handleTierPricingChange('threeStar', 'transportCost', parseFloat(e.target.value) || 0)}
-                                    className="w-full px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
-                                    Accommodation Rate (₹)
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="500"
-                                    value={itinerary.pricingTiers?.threeStar?.accommodationCost ?? 0}
-                                    onChange={(e) => handleTierPricingChange('threeStar', 'accommodationCost', parseFloat(e.target.value) || 0)}
-                                    className="w-full px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded"
-                                  />
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* 4-Star Deluxe Package */}
-                      {enabledTiers.star4 !== false && (
-                        <div className={`p-4 rounded-xl border-2 transition ${
-                          itinerary.selectedHotelTier === '4_star'
-                            ? 'border-blue-500 bg-blue-50/30 shadow-md ring-2 ring-blue-400/40'
-                            : 'border-slate-200 bg-white hover:border-slate-300'
-                        }`}>
-                          <div className="flex items-center justify-between mb-3">
-                            <span className="font-black text-xs text-blue-900 flex items-center gap-1">
-                              <Star className="w-3.5 h-3.5 text-blue-500 fill-blue-500" />
-                              4-Star Deluxe Package
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleSelectHotelTier('4_star')}
-                              className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
-                                itinerary.selectedHotelTier === '4_star'
-                                  ? 'bg-blue-600 text-white'
-                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                              }`}
-                            >
-                              {itinerary.selectedHotelTier === '4_star' ? '✓ Active Quote' : 'Set Active'}
-                            </button>
-                          </div>
-
-                          <div className="space-y-2.5">
-                            <div>
-                              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                                Total 4★ Package Rate (INR)
-                              </label>
-                              <div className="relative">
-                                <span className="absolute left-2.5 top-1.5 font-bold text-slate-400 text-xs">₹</span>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="500"
-                                  value={itinerary.pricingTiers?.fourStar?.totalCost || 0}
-                                  onChange={(e) => handleTierPricingChange('fourStar', 'totalCost', parseFloat(e.target.value) || 0)}
-                                  className="w-full pl-6 pr-2 py-1.5 text-sm font-black bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                                />
-                              </div>
-                            </div>
-
-                            {itinerary.itemizedPriceSplit && (
-                              <div className="space-y-2 pt-2 border-t border-slate-100 text-xs">
-                                <div>
-                                  <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
-                                    Transport & Logistics Rate (₹)
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="500"
-                                    value={itinerary.pricingTiers?.fourStar?.transportCost ?? 0}
-                                    onChange={(e) => handleTierPricingChange('fourStar', 'transportCost', parseFloat(e.target.value) || 0)}
-                                    className="w-full px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
-                                    Accommodation Rate (₹)
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="500"
-                                    value={itinerary.pricingTiers?.fourStar?.accommodationCost ?? 0}
-                                    onChange={(e) => handleTierPricingChange('fourStar', 'accommodationCost', parseFloat(e.target.value) || 0)}
-                                    className="w-full px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded"
-                                  />
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* 5-Star Luxury Package */}
-                      {enabledTiers.star5 !== false && (
-                        <div className={`p-4 rounded-xl border-2 transition ${
-                          itinerary.selectedHotelTier === '5_star'
-                            ? 'border-purple-500 bg-purple-50/30 shadow-md ring-2 ring-purple-400/40'
-                            : 'border-slate-200 bg-white hover:border-slate-300'
-                        }`}>
-                          <div className="flex items-center justify-between mb-3">
-                            <span className="font-black text-xs text-purple-900 flex items-center gap-1">
-                              <Star className="w-3.5 h-3.5 text-purple-500 fill-purple-500" />
-                              5-Star Luxury Package
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleSelectHotelTier('5_star')}
-                              className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
-                                itinerary.selectedHotelTier === '5_star'
-                                  ? 'bg-purple-600 text-white'
-                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                              }`}
-                            >
-                              {itinerary.selectedHotelTier === '5_star' ? '✓ Active Quote' : 'Set Active'}
-                            </button>
-                          </div>
-
-                          <div className="space-y-2.5">
-                            <div>
-                              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                                Total 5★ Package Rate (INR)
-                              </label>
-                              <div className="relative">
-                                <span className="absolute left-2.5 top-1.5 font-bold text-slate-400 text-xs">₹</span>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="500"
-                                  value={itinerary.pricingTiers?.fiveStar?.totalCost || 0}
-                                  onChange={(e) => handleTierPricingChange('fiveStar', 'totalCost', parseFloat(e.target.value) || 0)}
-                                  className="w-full pl-6 pr-2 py-1.5 text-sm font-black bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-1 focus:ring-purple-500"
-                                />
-                              </div>
-                            </div>
-
-                            {itinerary.itemizedPriceSplit && (
-                              <div className="space-y-2 pt-2 border-t border-slate-100 text-xs">
-                                <div>
-                                  <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
-                                    Transport & Logistics Rate (₹)
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="500"
-                                    value={itinerary.pricingTiers?.fiveStar?.transportCost ?? 0}
-                                    onChange={(e) => handleTierPricingChange('fiveStar', 'transportCost', parseFloat(e.target.value) || 0)}
-                                    className="w-full px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
-                                    Accommodation Rate (₹)
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="500"
-                                    value={itinerary.pricingTiers?.fiveStar?.accommodationCost ?? 0}
-                                    onChange={(e) => handleTierPricingChange('fiveStar', 'accommodationCost', parseFloat(e.target.value) || 0)}
-                                    className="w-full px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded"
-                                  />
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Category-Wise Hotel Option Pricing (Separate inputs when multiple hotels selected) */}
-              {itinerary.hotelTiersEnabled && itinerary.hotelConfigMode === 'category_wise' && (() => {
-                const enabledTiers = itinerary.enabledHotelTiers || { star3: true, star4: true, star5: true };
-                const currSym = itinerary.currencySymbol || '₹';
-                const allTierDefs: Array<{
-                  tierKey: 'threeStar' | 'fourStar' | 'fiveStar';
-                  starTier: HotelStarTier;
-                  label: string;
-                  stars: string;
-                  enabled: boolean;
-                }> = [
-                  { tierKey: 'threeStar', starTier: '3_star', label: '3★ Comfort', stars: '3★', enabled: enabledTiers.star3 !== false },
-                  { tierKey: 'fourStar', starTier: '4_star', label: '4★ Deluxe', stars: '4★', enabled: enabledTiers.star4 !== false },
-                  { tierKey: 'fiveStar', starTier: '5_star', label: '5★ Luxury', stars: '5★', enabled: enabledTiers.star5 !== false },
-                ];
-                const tierDefs = allTierDefs.filter(t => t.enabled);
-
-                const tierGroups = tierDefs.map(td => {
-                  const entries: Array<{
-                    dayNumber: number;
-                    destination: string;
-                    hotelIdx: number;
-                    hotel: DayHotelSelection;
-                    optionKey: string;
-                    price: number;
-                  }> = [];
-                  itinerary.days.forEach(d => {
-                    const list = d.categoryWiseHotels?.[td.tierKey] || [];
-                    list.forEach((h, idx) => {
-                      const optionKey = `${d.dayNumber}::${idx}`;
-                      const price =
-                        itinerary.pricingTiers?.[td.tierKey]?.optionPrices?.[optionKey] ??
-                        h.price ??
-                        0;
-                      entries.push({
-                        dayNumber: d.dayNumber,
-                        destination: d.overnightLocation || d.destination || `Day ${d.dayNumber}`,
-                        hotelIdx: idx,
-                        hotel: h,
-                        optionKey,
-                        price,
-                      });
-                    });
-                  });
-                  return { ...td, entries };
-                }).filter(g => g.entries.length > 0);
-
-                const totalOptionsCount = tierGroups.reduce((sum, g) => sum + g.entries.length, 0);
-                if (totalOptionsCount <= 1) return null;
-
-                return (
-                  <div className="p-5 rounded-2xl bg-gradient-to-br from-blue-50/50 via-white to-slate-50 border border-blue-200 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-blue-200/80 pb-3">
-                      <div>
-                        <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                          <Building2 className="w-4 h-4 text-blue-600" />
-                          Category-Wise Hotel Option Prices
-                        </h3>
-                        <p className="text-[11px] text-slate-500">
-                          Enter separate rates for each hotel option. Select an option to apply it to the active quote totals.
-                        </p>
-                      </div>
-                      <span className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-blue-100 text-blue-800 w-fit">
-                        {totalOptionsCount} Hotel Options
-                      </span>
-                    </div>
-
-                    <div className="space-y-4">
-                      {tierGroups.map(group => {
-                        const activeOptKey =
-                          itinerary.pricingTiers?.[group.tierKey]?.activeOptionKey ||
-                          group.entries[0]?.optionKey;
-                        const isTierActive = itinerary.selectedHotelTier === group.starTier;
+                      {tierMetaList.filter(tm => tm.enabled).map(tm => {
+                        const slotInfo = getTierOptionSlots(itinerary, tm.tierKey);
+                        const hasMultipleOptions = isCategoryWise && slotInfo.count > 1;
+                        const activeOptIdx = itinerary.pricingTiers?.[tm.tierKey]?.activeOptionIndex ?? 0;
+                        const isTierSelected = itinerary.selectedHotelTier === tm.starTier;
 
                         return (
-                          <div key={group.tierKey} className="space-y-2">
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-extrabold text-slate-800">
-                                {group.label}
+                          <div
+                            key={tm.tierKey}
+                            className={`p-4 rounded-xl border-2 transition ${
+                              isTierSelected
+                                ? tm.activeCardBorder
+                                : 'border-slate-200 bg-white hover:border-slate-300'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between mb-3 gap-2">
+                              <span className={`font-black text-xs ${tm.titleTextClass} flex items-center gap-1`}>
+                                <Star className={`w-3.5 h-3.5 ${tm.starIconClass}`} />
+                                {tm.title}
                               </span>
-                              <span className="text-[10px] font-semibold text-slate-500">
-                                {group.entries.length} option{group.entries.length > 1 ? 's' : ''}
-                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectHotelTier(tm.starTier)}
+                                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded shrink-0 ${
+                                  isTierSelected
+                                    ? tm.activeBadgeClass
+                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                }`}
+                              >
+                                {isTierSelected ? '✓ Active Quote' : 'Set Active'}
+                              </button>
                             </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                              {group.entries.map((entry, flatIdx) => {
-                                const letter = String.fromCharCode(65 + (flatIdx % 26));
-                                const isActive = isTierActive && activeOptKey === entry.optionKey;
-                                return (
-                                  <div
-                                    key={entry.optionKey}
-                                    className={`p-3 rounded-xl border-2 transition ${
-                                      isActive
-                                        ? 'border-blue-500 bg-blue-50/40 shadow-sm'
-                                        : 'border-slate-200 bg-white hover:border-slate-300'
-                                    }`}
-                                  >
-                                    <div className="flex items-start justify-between gap-2 mb-2">
-                                      <div className="min-w-0">
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-slate-900 text-amber-300">
-                                            Option {letter}
-                                          </span>
-                                          <span className="text-[10px] font-bold text-slate-500">
-                                            Day {entry.dayNumber} · {entry.destination}
-                                          </span>
-                                        </div>
-                                        <div className="text-xs font-bold text-slate-900 mt-1 break-words">
-                                          {entry.hotel.name}
-                                        </div>
-                                        <div className="text-[10px] text-slate-500 break-words">
-                                          {group.stars}
-                                          {entry.hotel.roomCategory ? ` · ${entry.hotel.roomCategory}` : ''}
-                                          {entry.hotel.mealPlan ? ` · ${entry.hotel.mealPlan}` : ''}
-                                        </div>
-                                      </div>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleSelectCategoryOption(
-                                            group.tierKey,
-                                            entry.dayNumber,
-                                            entry.hotelIdx,
-                                            entry.price
-                                          )
-                                        }
-                                        className={`shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold transition ${
-                                          isActive
-                                            ? 'bg-blue-600 text-white'
-                                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                            {hasMultipleOptions ? (
+                              <div className="space-y-2.5">
+                                <div className="grid grid-cols-1 gap-2">
+                                  {slotInfo.labels.map((optLabel, optIdx) => {
+                                    const optPrice =
+                                      itinerary.pricingTiers?.[tm.tierKey]?.optionPrices?.[`opt-${optIdx}`] ??
+                                      (optIdx === 0 ? (itinerary.pricingTiers?.[tm.tierKey]?.totalCost || 0) : 0);
+                                    const isOptionActive = isTierSelected && activeOptIdx === optIdx;
+
+                                    return (
+                                      <div
+                                        key={optIdx}
+                                        className={`p-2.5 rounded-lg border transition ${
+                                          isOptionActive
+                                            ? tm.optionActiveClass
+                                            : 'border-slate-200 bg-white hover:border-slate-300'
                                         }`}
                                       >
-                                        {isActive ? 'Active' : 'Use'}
-                                      </button>
-                                    </div>
+                                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                                          <div className="flex items-center gap-1.5 min-w-0">
+                                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-[#151521] text-amber-300 shrink-0">
+                                              {tm.shortStar} · OPT {optIdx + 1}
+                                            </span>
+                                            <span className="text-xs font-bold text-slate-900 truncate">
+                                              {optLabel}
+                                            </span>
+                                          </div>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleSelectCategoryOption(tm.tierKey, optIdx, optPrice)}
+                                            className={`shrink-0 px-2 py-0.5 rounded text-[10px] font-bold transition ${
+                                              isOptionActive
+                                                ? tm.optionButtonClass
+                                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                                            }`}
+                                          >
+                                            {isOptionActive ? 'Active' : 'Use'}
+                                          </button>
+                                        </div>
+                                        <div className="relative">
+                                          <span className="absolute left-2.5 top-1.5 font-bold text-slate-400 text-xs">{currSym}</span>
+                                          <input
+                                            type="number"
+                                            min="0"
+                                            step="500"
+                                            value={optPrice}
+                                            onChange={(e) => handleCategoryOptionPriceChange(tm.tierKey, optIdx, parseFloat(e.target.value) || 0)}
+                                            className={`w-full pl-7 pr-2 py-1.5 text-sm font-black bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-1 ${tm.focusRingClass}`}
+                                          />
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
 
+                                {itinerary.itemizedPriceSplit && (
+                                  <div className="space-y-2 pt-2 border-t border-slate-200 text-xs">
                                     <div>
                                       <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
-                                        Hotel Option Price ({currSym})
+                                        Transport & Logistics Rate ({currSym})
                                       </label>
                                       <input
                                         type="number"
                                         min="0"
                                         step="500"
-                                        value={entry.price}
-                                        onChange={(e) =>
-                                          handleCategoryOptionPriceChange(
-                                            group.tierKey,
-                                            entry.dayNumber,
-                                            entry.hotelIdx,
-                                            parseFloat(e.target.value) || 0
-                                          )
-                                        }
-                                        className="w-full px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        value={itinerary.pricingTiers?.[tm.tierKey]?.transportCost ?? 0}
+                                        onChange={(e) => handleTierPricingChange(tm.tierKey, 'transportCost', parseFloat(e.target.value) || 0)}
+                                        className="w-full px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded"
                                       />
                                     </div>
                                   </div>
-                                );
-                              })}
-                            </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="space-y-2.5">
+                                <div>
+                                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                    Total {tm.shortStar} Package Rate ({currCode})
+                                  </label>
+                                  <div className="relative">
+                                    <span className="absolute left-2.5 top-1.5 font-bold text-slate-400 text-xs">{currSym}</span>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="500"
+                                      value={itinerary.pricingTiers?.[tm.tierKey]?.totalCost || 0}
+                                      onChange={(e) => handleTierPricingChange(tm.tierKey, 'totalCost', parseFloat(e.target.value) || 0)}
+                                      className={`w-full pl-7 pr-2 py-1.5 text-sm font-black bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-1 ${tm.focusRingClass}`}
+                                    />
+                                  </div>
+                                </div>
+
+                                {itinerary.itemizedPriceSplit && (
+                                  <div className="space-y-2 pt-2 border-t border-slate-100 text-xs">
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                                        Transport & Logistics Rate ({currSym})
+                                      </label>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="500"
+                                        value={itinerary.pricingTiers?.[tm.tierKey]?.transportCost ?? 0}
+                                        onChange={(e) => handleTierPricingChange(tm.tierKey, 'transportCost', parseFloat(e.target.value) || 0)}
+                                        className="w-full px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                                        Accommodation Rate ({currSym})
+                                      </label>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="500"
+                                        value={itinerary.pricingTiers?.[tm.tierKey]?.accommodationCost ?? 0}
+                                        onChange={(e) => handleTierPricingChange(tm.tierKey, 'accommodationCost', parseFloat(e.target.value) || 0)}
+                                        className="w-full px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded"
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
                         );
                       })}

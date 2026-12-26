@@ -1054,8 +1054,11 @@ export default function TravelVoucherView({
                               : itinerary.selectedHotelTier === '5_star'
                               ? 'fiveStar'
                               : 'fourStar';
+                          const activeOptIdx = itinerary.pricingTiers?.[activeTierKey]?.activeOptionIndex ?? 0;
                           const tierOption = itinerary.hotelTiersEnabled
-                            ? (day.hotelTiers?.[activeTierKey] || day.categoryWiseHotels?.[activeTierKey]?.[0])
+                            ? (itinerary.hotelConfigMode === 'category_wise'
+                                ? (day.categoryWiseHotels?.[activeTierKey]?.[activeOptIdx] || day.categoryWiseHotels?.[activeTierKey]?.[0] || day.hotelTiers?.[activeTierKey])
+                                : (day.hotelTiers?.[activeTierKey] || day.categoryWiseHotels?.[activeTierKey]?.[0]))
                             : undefined;
                           const displayedHotel = (tierOption?.name?.trim() ? tierOption : null) || day.hotel || tierOption;
 

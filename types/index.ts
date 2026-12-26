@@ -188,6 +188,8 @@ export interface TierPricingData {
   accommodationCost?: number;
   flightCost?: number;
   optionPrices?: Record<string, number>;
+  optionLabels?: string[];
+  activeOptionIndex?: number;
   activeOptionKey?: string;
 }
 

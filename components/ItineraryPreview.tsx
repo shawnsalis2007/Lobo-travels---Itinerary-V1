@@ -224,15 +224,22 @@ export default function ItineraryPreview({
   const handleSwitchTier = (tier: HotelStarTier) => {
     const tierKey = tier === '3_star' ? 'threeStar' : tier === '5_star' ? 'fiveStar' : 'fourStar';
     const tierPricing = itinerary.pricingTiers?.[tierKey];
-    const newTotal = tierPricing?.totalCost || itinerary.totalCost;
+    const activeOptIdx = tierPricing?.activeOptionIndex ?? 0;
+    const optionTotal = itinerary.hotelConfigMode === 'category_wise'
+      ? tierPricing?.optionPrices?.[`opt-${activeOptIdx}`]
+      : undefined;
+    const newTotal = optionTotal ?? tierPricing?.totalCost ?? itinerary.totalCost;
     const newTransport = tierPricing?.transportCost ?? itinerary.transportRate;
     const newAccommodation = tierPricing?.accommodationCost ?? Math.max(0, newTotal - (newTransport || 0));
     const newPending = Math.max(0, newTotal - itinerary.advancePaid);
     const newPaymentStatus = itinerary.advancePaid >= newTotal ? 'Paid' : (itinerary.advancePaid > 0 ? 'Partially Paid' : 'Unpaid');
 
     const updatedDays = itinerary.days.map(d => {
-      if (d.hotelTiers && d.hotelTiers[tierKey]) {
-        return { ...d, hotel: d.hotelTiers[tierKey] };
+      const optHotel = itinerary.hotelConfigMode === 'category_wise'
+        ? (d.categoryWiseHotels?.[tierKey]?.[activeOptIdx] || d.categoryWiseHotels?.[tierKey]?.[0] || d.hotelTiers?.[tierKey])
+        : d.hotelTiers?.[tierKey];
+      if (optHotel) {
+        return { ...d, hotel: optHotel };
       }
       return d;
     });
@@ -247,6 +254,57 @@ export default function ItineraryPreview({
       paymentStatus: newPaymentStatus,
       days: updatedDays
     }));
+  };
+
+  const getPreviewTierSlots = (tierKey: 'threeStar' | 'fourStar' | 'fiveStar') => {
+    const savedLabels = itinerary.pricingTiers?.[tierKey]?.optionLabels || [];
+    const maxDayLen = itinerary.days.reduce((max, d) => {
+      if (d.departureDetails?.enabled || d.excludeHotel) return max;
+      return Math.max(max, d.categoryWiseHotels?.[tierKey]?.length || 0);
+    }, 0);
+    const count = Math.max(1, savedLabels.length, maxDayLen);
+    const labels = Array.from({ length: count }, (_, i) => savedLabels[i]?.trim() || `Option ${i + 1}`);
+    return { count, labels };
+  };
+
+  const handleSwitchCategoryOption = (tier: HotelStarTier, optIdx: number, fallbackPrice: number) => {
+    const tierKey = tier === '3_star' ? 'threeStar' : tier === '5_star' ? 'fiveStar' : 'fourStar';
+    setItinerary(prev => {
+      const currentTiers = prev.pricingTiers || {};
+      const existingTier = currentTiers[tierKey] || { totalCost: prev.totalCost };
+      const newTotal = existingTier.optionPrices?.[`opt-${optIdx}`] ?? fallbackPrice ?? existingTier.totalCost ?? prev.totalCost;
+      const newTransport = existingTier.transportCost ?? prev.transportRate;
+      const newAccommodation = Math.max(0, newTotal - (newTransport || 0) - (prev.flightRate || 0));
+      const newPending = Math.max(0, newTotal - prev.advancePaid);
+      const newPaymentStatus = prev.advancePaid >= newTotal ? 'Paid' : (prev.advancePaid > 0 ? 'Partially Paid' : 'Unpaid');
+
+      const updatedDays = prev.days.map(d => {
+        const optHotel = d.categoryWiseHotels?.[tierKey]?.[optIdx] || d.categoryWiseHotels?.[tierKey]?.[0] || d.hotelTiers?.[tierKey];
+        if (!optHotel) return d;
+        return { ...d, hotel: optHotel };
+      });
+
+      return {
+        ...prev,
+        selectedHotelTier: tier,
+        totalCost: newTotal,
+        transportRate: newTransport,
+        accommodationRate: newAccommodation,
+        pendingAmount: newPending,
+        paymentStatus: newPaymentStatus,
+        days: updatedDays,
+        pricingTiers: {
+          ...currentTiers,
+          [tierKey]: {
+            ...existingTier,
+            activeOptionIndex: optIdx,
+            activeOptionKey: `opt-${optIdx}`,
+            totalCost: newTotal,
+            accommodationCost: newAccommodation,
+          },
+        },
+      };
+    });
   };
 
   const previewContainerRef = useRef<HTMLDivElement>(null);
@@ -2253,21 +2311,16 @@ export default function ItineraryPreview({
                                     {t3Options.length > 0 ? (
                                       <div className="space-y-1 bg-transparent">
                                         {t3Options.map((opt, optIdx) => {
-                                          const optPrice = itinerary.pricingTiers?.threeStar?.optionPrices?.[`${day.dayNumber}::${optIdx}`] ?? opt.price;
+                                          const optLbl = itinerary.pricingTiers?.threeStar?.optionLabels?.[optIdx]?.trim() || `Opt ${optIdx + 1}`;
                                           return (
                                             <div key={optIdx} className={`bg-transparent ${optIdx > 0 ? "pt-1 border-t border-slate-300/75" : ""}`}>
                                               <div className="font-bold text-slate-900">
                                                 {isCategoryWise && t3Options.length > 1 && (
-                                                  <span className="text-[9px] font-black text-amber-800 uppercase mr-1">Opt {optIdx + 1}:</span>
+                                                  <span className="text-[9px] font-black text-amber-800 uppercase mr-1">{optLbl}:</span>
                                                 )}
                                                 {opt.name || `3★ Partner Hotel (${day.overnightLocation})`}
                                               </div>
                                               <div className="text-[10px] text-slate-600">{opt.roomCategory || 'Standard / Deluxe'}</div>
-                                              {isCategoryWise && itinerary.itemizedPriceSplit && optPrice !== undefined && optPrice > 0 && (
-                                                <div className="text-[10px] font-bold text-amber-800 mt-0.5">
-                                                  {`${itinerary.currencySymbol || '₹'}${optPrice.toLocaleString('en-IN')}`}
-                                                </div>
-                                              )}
                                             </div>
                                           );
                                         })}
@@ -2286,21 +2339,16 @@ export default function ItineraryPreview({
                                     {t4Options.length > 0 ? (
                                       <div className="space-y-1 bg-transparent">
                                         {t4Options.map((opt, optIdx) => {
-                                          const optPrice = itinerary.pricingTiers?.fourStar?.optionPrices?.[`${day.dayNumber}::${optIdx}`] ?? opt.price;
+                                          const optLbl = itinerary.pricingTiers?.fourStar?.optionLabels?.[optIdx]?.trim() || `Opt ${optIdx + 1}`;
                                           return (
                                             <div key={optIdx} className={`bg-transparent ${optIdx > 0 ? "pt-1 border-t border-slate-300/75" : ""}`}>
                                               <div className="font-bold text-slate-900">
                                                 {isCategoryWise && t4Options.length > 1 && (
-                                                  <span className="text-[9px] font-black text-blue-800 uppercase mr-1">Opt {optIdx + 1}:</span>
+                                                  <span className="text-[9px] font-black text-blue-800 uppercase mr-1">{optLbl}:</span>
                                                 )}
                                                 {opt.name || `4★ Deluxe Hotel (${day.overnightLocation})`}
                                               </div>
                                               <div className="text-[10px] text-slate-600">{opt.roomCategory || 'Deluxe Room'}</div>
-                                              {isCategoryWise && itinerary.itemizedPriceSplit && optPrice !== undefined && optPrice > 0 && (
-                                                <div className="text-[10px] font-bold text-blue-800 mt-0.5">
-                                                  {`${itinerary.currencySymbol || '₹'}${optPrice.toLocaleString('en-IN')}`}
-                                                </div>
-                                              )}
                                             </div>
                                           );
                                         })}
@@ -2319,21 +2367,16 @@ export default function ItineraryPreview({
                                     {t5Options.length > 0 ? (
                                       <div className="space-y-1 bg-transparent">
                                         {t5Options.map((opt, optIdx) => {
-                                          const optPrice = itinerary.pricingTiers?.fiveStar?.optionPrices?.[`${day.dayNumber}::${optIdx}`] ?? opt.price;
+                                          const optLbl = itinerary.pricingTiers?.fiveStar?.optionLabels?.[optIdx]?.trim() || `Opt ${optIdx + 1}`;
                                           return (
                                             <div key={optIdx} className={`bg-transparent ${optIdx > 0 ? "pt-1 border-t border-slate-300/75" : ""}`}>
                                               <div className="font-bold text-slate-900">
                                                 {isCategoryWise && t5Options.length > 1 && (
-                                                  <span className="text-[9px] font-black text-purple-800 uppercase mr-1">Opt {optIdx + 1}:</span>
+                                                  <span className="text-[9px] font-black text-purple-800 uppercase mr-1">{optLbl}:</span>
                                                 )}
                                                 {opt.name || `5★ Luxury Palace Hotel (${day.overnightLocation})`}
                                               </div>
                                               <div className="text-[10px] text-slate-600">{opt.roomCategory || 'Luxury Suite'}</div>
-                                              {isCategoryWise && itinerary.itemizedPriceSplit && optPrice !== undefined && optPrice > 0 && (
-                                                <div className="text-[10px] font-bold text-purple-800 mt-0.5">
-                                                  {`${itinerary.currencySymbol || '₹'}${optPrice.toLocaleString('en-IN')}`}
-                                                </div>
-                                              )}
                                             </div>
                                           );
                                         })}
@@ -2374,8 +2417,11 @@ export default function ItineraryPreview({
                             const isOddRow = rowIdx % 2 === 0;
                             const rowBg = isOddRow ? '#E5EAF2' : '#FFFFFF';
                             const activeTierKey = itinerary.selectedHotelTier === '3_star' ? 'threeStar' : itinerary.selectedHotelTier === '5_star' ? 'fiveStar' : 'fourStar';
+                            const activeOptIdx = itinerary.pricingTiers?.[activeTierKey]?.activeOptionIndex ?? 0;
                             const tierOption = itinerary.hotelTiersEnabled
-                              ? (day.hotelTiers?.[activeTierKey] || day.categoryWiseHotels?.[activeTierKey]?.[0])
+                              ? (itinerary.hotelConfigMode === 'category_wise'
+                                  ? (day.categoryWiseHotels?.[activeTierKey]?.[activeOptIdx] || day.categoryWiseHotels?.[activeTierKey]?.[0] || day.hotelTiers?.[activeTierKey])
+                                  : (day.hotelTiers?.[activeTierKey] || day.categoryWiseHotels?.[activeTierKey]?.[0]))
                               : undefined;
                             const displayedHotel = (tierOption?.name?.trim() ? tierOption : null) || day.hotel || tierOption;
                             return (
@@ -2429,130 +2475,149 @@ export default function ItineraryPreview({
                     </span>
                   </div>
 
-                  {/* Multi-Tiered Comparative Pricing Cards */}
+                  {/* Multi-Tiered & Category-Wise Comparative Pricing Cards */}
                   {itinerary.hotelTiersEnabled && (() => {
                     const enabledTiers = itinerary.enabledHotelTiers || { star3: true, star4: true, star5: true };
+                    const isCategoryWise = itinerary.hotelConfigMode === 'category_wise';
+                    const currSym = itinerary.currencySymbol || '₹';
                     const enabledCount = (enabledTiers.star3 !== false ? 1 : 0) + (enabledTiers.star4 !== false ? 1 : 0) + (enabledTiers.star5 !== false ? 1 : 0);
                     const gridClass = enabledCount === 1 ? 'grid-cols-1' : enabledCount === 2 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-3';
 
+                    const tierCards: Array<{
+                      tierKey: 'threeStar' | 'fourStar' | 'fiveStar';
+                      starTier: HotelStarTier;
+                      label: string;
+                      enabled: boolean;
+                      fallbackCost: number;
+                      activeWrapClass: string;
+                      hoverBorderClass: string;
+                      titleTextClass: string;
+                      starIconClass: string;
+                      activeBadgeClass: string;
+                      optionHighlightClass: string;
+                    }> = [
+                      {
+                        tierKey: 'threeStar',
+                        starTier: '3_star',
+                        label: '3★ Comfort',
+                        enabled: enabledTiers.star3 !== false,
+                        fallbackCost: Math.round(itinerary.totalCost * 0.85),
+                        activeWrapClass: 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-400/50 shadow-sm',
+                        hoverBorderClass: 'hover:border-amber-300',
+                        titleTextClass: 'text-amber-900',
+                        starIconClass: 'text-amber-500 fill-amber-500',
+                        activeBadgeClass: 'bg-amber-500 text-slate-950',
+                        optionHighlightClass: 'bg-amber-100/80 border-amber-400 text-amber-950',
+                      },
+                      {
+                        tierKey: 'fourStar',
+                        starTier: '4_star',
+                        label: '4★ Deluxe',
+                        enabled: enabledTiers.star4 !== false,
+                        fallbackCost: itinerary.totalCost,
+                        activeWrapClass: 'bg-blue-50/80 border-blue-400 ring-2 ring-blue-400/50 shadow-sm',
+                        hoverBorderClass: 'hover:border-blue-300',
+                        titleTextClass: 'text-blue-900',
+                        starIconClass: 'text-blue-500 fill-blue-500',
+                        activeBadgeClass: 'bg-blue-600 text-white',
+                        optionHighlightClass: 'bg-blue-100/80 border-blue-400 text-blue-950',
+                      },
+                      {
+                        tierKey: 'fiveStar',
+                        starTier: '5_star',
+                        label: '5★ Luxury',
+                        enabled: enabledTiers.star5 !== false,
+                        fallbackCost: Math.round(itinerary.totalCost * 1.3),
+                        activeWrapClass: 'bg-purple-50/80 border-purple-400 ring-2 ring-purple-400/50 shadow-sm',
+                        hoverBorderClass: 'hover:border-purple-300',
+                        titleTextClass: 'text-purple-900',
+                        starIconClass: 'text-purple-500 fill-purple-500',
+                        activeBadgeClass: 'bg-purple-600 text-white',
+                        optionHighlightClass: 'bg-purple-100/80 border-purple-400 text-purple-950',
+                      },
+                    ];
+
                     return (
                       <div className={`grid ${gridClass} gap-2.5 pt-1`}>
-                        {/* 3-Star Option Card */}
-                        {enabledTiers.star3 !== false && (() => {
-                          const tCost = itinerary.pricingTiers?.threeStar?.totalCost || Math.round(itinerary.totalCost * 0.85);
-                          const trans = itinerary.pricingTiers?.threeStar?.transportCost ?? itinerary.transportRate ?? Math.round(tCost * 0.4);
-                          const accom = itinerary.pricingTiers?.threeStar?.accommodationCost ?? (tCost - trans);
-                          const isSelected = itinerary.selectedHotelTier === '3_star';
-                          return (
-                            <div
-                              onClick={() => handleSwitchTier('3_star')}
-                              className={`cursor-pointer p-2.5 rounded-xl border transition ${
-                                isSelected
-                                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-400/50 shadow-sm'
-                                  : 'bg-white border-slate-200 hover:border-amber-300'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between mb-1">
-                                <span className="font-black text-[11px] text-amber-900 flex items-center gap-1">
-                                  <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
-                                  3★ Comfort
-                                </span>
-                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                                  isSelected ? 'bg-amber-500 text-slate-950' : 'bg-slate-100 text-slate-600'
-                                }`}>
-                                  {isSelected ? 'Selected' : 'Select'}
-                                </span>
-                              </div>
-                              <div className="text-sm font-black text-slate-900">
-                                {itinerary.currencySymbol}{tCost.toLocaleString('en-IN')}
-                              </div>
-                              {itinerary.itemizedPriceSplit && (
-                                <div className="text-[9px] text-slate-500 mt-1 border-t border-slate-100 pt-1 space-y-0.5">
-                                  <div>Transport: ₹{trans.toLocaleString('en-IN')}</div>
-                                  <div>Hotels: ₹{accom.toLocaleString('en-IN')}</div>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })()}
+                        {tierCards.filter(c => c.enabled).map(card => {
+                          const tierPricing = itinerary.pricingTiers?.[card.tierKey];
+                          const tCost = tierPricing?.totalCost || card.fallbackCost;
+                          const trans = tierPricing?.transportCost ?? itinerary.transportRate ?? Math.round(tCost * 0.4);
+                          const accom = tierPricing?.accommodationCost ?? Math.max(0, tCost - trans);
+                          const isSelected = itinerary.selectedHotelTier === card.starTier;
+                          const slotInfo = getPreviewTierSlots(card.tierKey);
+                          const showMultiOptions = isCategoryWise && slotInfo.count > 1;
+                          const activeOptIdx = tierPricing?.activeOptionIndex ?? 0;
 
-                        {/* 4-Star Option Card */}
-                        {enabledTiers.star4 !== false && (() => {
-                          const tCost = itinerary.pricingTiers?.fourStar?.totalCost || itinerary.totalCost;
-                          const trans = itinerary.pricingTiers?.fourStar?.transportCost ?? itinerary.transportRate ?? Math.round(tCost * 0.4);
-                          const accom = itinerary.pricingTiers?.fourStar?.accommodationCost ?? (tCost - trans);
-                          const isSelected = itinerary.selectedHotelTier === '4_star';
                           return (
                             <div
-                              onClick={() => handleSwitchTier('4_star')}
-                              className={`cursor-pointer p-2.5 rounded-xl border transition ${
-                                isSelected
-                                  ? 'bg-blue-50/80 border-blue-400 ring-2 ring-blue-400/50 shadow-sm'
-                                  : 'bg-white border-slate-200 hover:border-blue-300'
+                              key={card.tierKey}
+                              onClick={() => !showMultiOptions && handleSwitchTier(card.starTier)}
+                              className={`${!showMultiOptions ? 'cursor-pointer' : ''} p-2.5 rounded-xl border transition ${
+                                isSelected ? card.activeWrapClass : `bg-white border-slate-200 ${card.hoverBorderClass}`
                               }`}
                             >
-                              <div className="flex items-center justify-between mb-1">
-                                <span className="font-black text-[11px] text-blue-900 flex items-center gap-1">
-                                  <Star className="w-3 h-3 text-blue-500 fill-blue-500" />
-                                  4★ Deluxe
+                              <div className="flex items-center justify-between mb-1.5 gap-1">
+                                <span className={`font-black text-[11px] ${card.titleTextClass} flex items-center gap-1`}>
+                                  <Star className={`w-3 h-3 ${card.starIconClass}`} />
+                                  {card.label}
                                 </span>
-                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                                  isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
-                                }`}>
+                                <span
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleSwitchTier(card.starTier);
+                                  }}
+                                  className={`cursor-pointer text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                                    isSelected ? card.activeBadgeClass : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
                                   {isSelected ? 'Selected' : 'Select'}
                                 </span>
                               </div>
-                              <div className="text-sm font-black text-slate-900">
-                                {itinerary.currencySymbol}{tCost.toLocaleString('en-IN')}
-                              </div>
-                              {itinerary.itemizedPriceSplit && (
-                                <div className="text-[9px] text-slate-500 mt-1 border-t border-slate-100 pt-1 space-y-0.5">
-                                  <div>Transport: ₹{trans.toLocaleString('en-IN')}</div>
-                                  <div>Hotels: ₹{accom.toLocaleString('en-IN')}</div>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })()}
 
-                        {/* 5-Star Option Card */}
-                        {enabledTiers.star5 !== false && (() => {
-                          const tCost = itinerary.pricingTiers?.fiveStar?.totalCost || Math.round(itinerary.totalCost * 1.3);
-                          const trans = itinerary.pricingTiers?.fiveStar?.transportCost ?? itinerary.transportRate ?? Math.round(tCost * 0.4);
-                          const accom = itinerary.pricingTiers?.fiveStar?.accommodationCost ?? (tCost - trans);
-                          const isSelected = itinerary.selectedHotelTier === '5_star';
-                          return (
-                            <div
-                              onClick={() => handleSwitchTier('5_star')}
-                              className={`cursor-pointer p-2.5 rounded-xl border transition ${
-                                isSelected
-                                  ? 'bg-purple-50/80 border-purple-400 ring-2 ring-purple-400/50 shadow-sm'
-                                  : 'bg-white border-slate-200 hover:border-purple-300'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between mb-1">
-                                <span className="font-black text-[11px] text-purple-900 flex items-center gap-1">
-                                  <Star className="w-3 h-3 text-purple-500 fill-purple-500" />
-                                  5★ Luxury
-                                </span>
-                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                                  isSelected ? 'bg-purple-600 text-white' : 'bg-slate-100 text-slate-600'
-                                }`}>
-                                  {isSelected ? 'Selected' : 'Select'}
-                                </span>
-                              </div>
-                              <div className="text-sm font-black text-slate-900">
-                                {itinerary.currencySymbol}{tCost.toLocaleString('en-IN')}
-                              </div>
+                              {showMultiOptions ? (
+                                <div className="space-y-1.5">
+                                  {slotInfo.labels.map((optLbl, optIdx) => {
+                                    const optPrice = tierPricing?.optionPrices?.[`opt-${optIdx}`] ?? (optIdx === 0 ? tCost : 0);
+                                    const isOptActive = isSelected && activeOptIdx === optIdx;
+                                    return (
+                                      <div
+                                        key={optIdx}
+                                        onClick={() => handleSwitchCategoryOption(card.starTier, optIdx, optPrice)}
+                                        className={`cursor-pointer flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg border text-[11px] transition ${
+                                          isOptActive
+                                            ? `${card.optionHighlightClass} font-bold`
+                                            : 'bg-white/90 border-slate-200 text-slate-800 hover:border-slate-300'
+                                        }`}
+                                      >
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <span className="text-[9px] font-black px-1 py-0.2 rounded bg-slate-900 text-amber-300 shrink-0">
+                                            OPT {optIdx + 1}
+                                          </span>
+                                          <span className="truncate font-semibold">{optLbl}</span>
+                                        </div>
+                                        <span className="font-black whitespace-nowrap">
+                                          {optPrice > 0 ? `${currSym}${optPrice.toLocaleString('en-IN')}` : 'On Request'}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                <div className="text-sm font-black text-slate-900">
+                                  {currSym}{tCost.toLocaleString('en-IN')}
+                                </div>
+                              )}
+
                               {itinerary.itemizedPriceSplit && (
-                                <div className="text-[9px] text-slate-500 mt-1 border-t border-slate-100 pt-1 space-y-0.5">
-                                  <div>Transport: ₹{trans.toLocaleString('en-IN')}</div>
-                                  <div>Hotels: ₹{accom.toLocaleString('en-IN')}</div>
+                                <div className="text-[9px] text-slate-500 mt-1.5 border-t border-slate-100 pt-1 space-y-0.5">
+                                  <div>Transport: {currSym}{trans.toLocaleString('en-IN')}</div>
+                                  <div>Hotels: {currSym}{accom.toLocaleString('en-IN')}</div>
                                 </div>
                               )}
                             </div>
                           );
-                        })()}
+                        })}
                       </div>
                     );
                   })()}
