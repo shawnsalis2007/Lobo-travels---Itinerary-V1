@@ -1213,19 +1213,12 @@ function TravelVoucherView({
                           <div
                             key={item.key}
                             style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-                            className={`break-inside-avoid min-w-0 w-full box-border p-3 rounded-xl border space-y-2 ${
-                              item.isOptSelected ? item.tier.activeWrapClass : 'bg-white border-slate-200'
-                            }`}
+                            className="break-inside-avoid min-w-0 w-full box-border p-3 rounded-xl border bg-white border-slate-200 space-y-2"
                           >
                             <div className="flex items-start justify-between gap-2">
                               <span className={`font-black text-[11px] leading-snug break-words ${item.tier.titleTextClass}`}>
-                                {item.tier.label} — OPT {item.optIdx + 1}: {item.optLbl}
+                                {item.tier.label} — {item.optLbl}
                               </span>
-                              {item.isOptSelected && (
-                                <span className={`shrink-0 text-[9px] font-bold px-2 py-0.5 rounded uppercase tracking-wide ${item.tier.activeBadgeClass}`}>
-                                  Selected
-                                </span>
-                              )}
                             </div>
 
                             <div className="grid grid-cols-1 gap-1.5 text-[11px]">

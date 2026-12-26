@@ -2572,9 +2572,11 @@ function ItineraryPreview({
                         <IndianRupee className="w-3.5 h-3.5 text-emerald-600" />
                         Commercial Tour Valuation & Terms
                       </span>
-                      <span className="font-black text-slate-950 text-base">
-                        {currSym}{itinerary.totalCost.toLocaleString('en-IN')} Total Net
-                      </span>
+                      {!hasMultiCategoryOptions && (
+                        <span className="font-black text-slate-950 text-base">
+                          {currSym}{itinerary.totalCost.toLocaleString('en-IN')} Total Net
+                        </span>
+                      )}
                     </div>
 
                     {/* Multi-Tiered OR Individual Category Option Summary Cards */}
@@ -2584,38 +2586,24 @@ function ItineraryPreview({
                           {optionCards.map(item => (
                             <div
                               key={item.key}
-                              onClick={() => handleSwitchCategoryOption(item.card.starTier, item.optIdx, item.optPrice)}
                               style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-                              className={`cursor-pointer break-inside-avoid min-w-0 w-full box-border p-3 rounded-xl border transition space-y-2.5 ${
-                                item.isOptSelected
-                                  ? item.card.activeWrapClass
-                                  : `bg-white border-slate-200 ${item.card.hoverBorderClass}`
-                              }`}
+                              className="break-inside-avoid min-w-0 w-full box-border p-3 rounded-xl border bg-white border-slate-200 space-y-2.5"
                             >
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <Star className={`w-3.5 h-3.5 shrink-0 ${item.card.starIconClass}`} />
-                                  <span className={`font-black text-[11px] leading-snug break-words ${item.card.titleTextClass}`}>
-                                    {item.card.label} — OPT {item.optIdx + 1}: {item.optLbl}
-                                  </span>
-                                </div>
-                                <span
-                                  className={`shrink-0 text-[9px] font-bold px-2 py-0.5 rounded uppercase tracking-wide ${
-                                    item.isOptSelected ? item.card.activeBadgeClass : 'bg-slate-100 text-slate-600'
-                                  }`}
-                                >
-                                  {item.isOptSelected ? 'Selected' : 'Select'}
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <Star className={`w-3.5 h-3.5 shrink-0 ${item.card.starIconClass}`} />
+                                <span className={`font-black text-[11px] leading-snug break-words ${item.card.titleTextClass}`}>
+                                  {item.card.label} — {item.optLbl}
                                 </span>
                               </div>
 
                               <div className="grid grid-cols-1 gap-1.5 text-[11px]">
-                                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/95 border border-slate-200">
+                                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50/70 border border-slate-200">
                                   <span className="text-slate-500 font-medium text-[10px]">Total Tour Package</span>
                                   <span className="font-black text-slate-950 whitespace-nowrap">
                                     {currSym}{item.optPrice.toLocaleString('en-IN')}
                                   </span>
                                 </div>
-                                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/95 border border-slate-200">
+                                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50/70 border border-slate-200">
                                   <span className="text-slate-500 font-medium text-[10px]">Advance Deposit</span>
                                   <span className="font-bold text-emerald-700 whitespace-nowrap">
                                     {currSym}{item.advanceVal.toLocaleString('en-IN')}
@@ -2645,31 +2633,17 @@ function ItineraryPreview({
                             const tCost = tierPricing?.totalCost || card.fallbackCost;
                             const trans = tierPricing?.transportCost ?? itinerary.transportRate ?? Math.round(tCost * 0.4);
                             const accom = tierPricing?.accommodationCost ?? Math.max(0, tCost - trans);
-                            const isSelected = itinerary.selectedHotelTier === card.starTier;
 
                             return (
                               <div
                                 key={card.tierKey}
-                                onClick={() => handleSwitchTier(card.starTier)}
-                                className={`cursor-pointer break-inside-avoid p-2.5 rounded-xl border transition ${
-                                  isSelected ? card.activeWrapClass : `bg-white border-slate-200 ${card.hoverBorderClass}`
-                                }`}
+                                style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+                                className="break-inside-avoid p-2.5 rounded-xl border bg-white border-slate-200"
                               >
                                 <div className="flex items-center justify-between mb-1.5 gap-1">
                                   <span className={`font-black text-[11px] ${card.titleTextClass} flex items-center gap-1`}>
                                     <Star className={`w-3 h-3 ${card.starIconClass}`} />
                                     {card.label}
-                                  </span>
-                                  <span
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleSwitchTier(card.starTier);
-                                    }}
-                                    className={`cursor-pointer text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                                      isSelected ? card.activeBadgeClass : 'bg-slate-100 text-slate-600'
-                                    }`}
-                                  >
-                                    {isSelected ? 'Selected' : 'Select'}
                                   </span>
                                 </div>
 
