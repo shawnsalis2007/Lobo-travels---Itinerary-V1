@@ -18,6 +18,10 @@ const NO_CACHE_HEADERS = {
   'Expires': '0'
 };
 
+const CATALOG_CACHE_HEADERS = {
+  'Cache-Control': 'private, max-age=60, stale-while-revalidate=300'
+};
+
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
@@ -26,12 +30,12 @@ export async function GET(req: NextRequest) {
 
     if (type === 'destination' || type === 'destinations') {
       const destinations = await getDbDestinations();
-      return NextResponse.json({ success: true, destinations, provider: dbInfo.label }, { headers: NO_CACHE_HEADERS });
+      return NextResponse.json({ success: true, destinations, provider: dbInfo.label }, { headers: CATALOG_CACHE_HEADERS });
     }
 
     if (type === 'attraction' || type === 'attractions') {
       const attractions = await getDbAttractions();
-      return NextResponse.json({ success: true, attractions, provider: dbInfo.label }, { headers: NO_CACHE_HEADERS });
+      return NextResponse.json({ success: true, attractions, provider: dbInfo.label }, { headers: CATALOG_CACHE_HEADERS });
     }
 
     const [destinations, attractions] = await Promise.all([
@@ -45,7 +49,7 @@ export async function GET(req: NextRequest) {
       attractions,
       provider: dbInfo.label,
       isCloud: dbInfo.isCloud
-    }, { headers: NO_CACHE_HEADERS });
+    }, { headers: CATALOG_CACHE_HEADERS });
   } catch (error: any) {
     console.error('API /api/destinations GET error:', error);
     return NextResponse.json(

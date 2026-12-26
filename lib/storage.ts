@@ -545,6 +545,7 @@ export async function saveDestinationAsync(destination: Destination): Promise<{ 
     }
     destinationsCache = updated;
     setStorageItem(STORAGE_KEYS.DESTINATIONS, updated);
+    invalidateCatalogCache();
     notifySyncStatus('synced');
     return { success: true, item: saved };
   } catch (err: any) {
@@ -600,6 +601,7 @@ export async function deleteDestinationAsync(id: string): Promise<{ success: boo
     const updatedAtts = currentAtts.filter(a => a.destinationId?.toLowerCase() !== lowerId && a.destinationName?.toLowerCase() !== lowerId);
     attractionsCache = updatedAtts;
     setStorageItem(STORAGE_KEYS.ATTRACTIONS, updatedAtts);
+    invalidateCatalogCache();
     notifySyncStatus('synced');
     return { success: true };
   } catch (err: any) {
@@ -663,6 +665,7 @@ export async function saveAttractionAsync(attraction: Attraction): Promise<{ suc
     }
     attractionsCache = updated;
     setStorageItem(STORAGE_KEYS.ATTRACTIONS, updated);
+    invalidateCatalogCache();
     notifySyncStatus('synced');
     return { success: true, item: saved };
   } catch (err: any) {
@@ -707,6 +710,7 @@ export async function deleteAttractionAsync(id: string): Promise<{ success: bool
     const updated = current.filter(a => a.id.toLowerCase() !== lowerId && a.name.toLowerCase() !== lowerId);
     attractionsCache = updated;
     setStorageItem(STORAGE_KEYS.ATTRACTIONS, updated);
+    invalidateCatalogCache();
     notifySyncStatus('synced');
     return { success: true };
   } catch (err: any) {
@@ -768,6 +772,7 @@ export async function saveHotelAsync(hotel: Hotel): Promise<{ success: boolean; 
     }
     hotelsCache = updated;
     setStorageItem(STORAGE_KEYS.HOTELS, updated);
+    invalidateCatalogCache();
     notifySyncStatus('synced');
     return { success: true, hotel: saved };
   } catch (err: any) {
@@ -802,6 +807,7 @@ export async function deleteHotelAsync(id: string): Promise<{ success: boolean; 
     const updated = current.filter(h => h.id.toLowerCase() !== id.toLowerCase());
     hotelsCache = updated;
     setStorageItem(STORAGE_KEYS.HOTELS, updated);
+    invalidateCatalogCache();
     notifySyncStatus('synced');
     return { success: true };
   } catch (err: any) {
@@ -812,11 +818,67 @@ export async function deleteHotelAsync(id: string): Promise<{ success: boolean; 
 
 export type SyncState = 'synced' | 'syncing' | 'offline' | 'error';
 
+export interface ItineraryPortfolioStats {
+  totalCount: number;
+  draftCount: number;
+  sentOrGenCount: number;
+  confirmedCount: number;
+  cancelledCount: number;
+  totalTourValue: number;
+}
+
+export interface ItineraryPortfolioMeta {
+  totalFilteredCount: number;
+  hasMore: boolean;
+  stats: ItineraryPortfolioStats | null;
+  isLoadingMore: boolean;
+  search: string;
+  status: string;
+}
+
 let currentSyncState: SyncState = 'synced';
 let lastSyncTimestamp: string = '';
 let syncStatusSnapshot: { state: SyncState; lastSync: string } = { state: currentSyncState, lastSync: lastSyncTimestamp };
 const serverSyncStatusSnapshot: { state: SyncState; lastSync: string } = { state: 'synced', lastSync: '' };
 let syncListeners: (() => void)[] = [];
+
+let portfolioMetaSnapshot: ItineraryPortfolioMeta = {
+  totalFilteredCount: 0,
+  hasMore: false,
+  stats: null,
+  isLoadingMore: false,
+  search: '',
+  status: 'all',
+};
+const serverPortfolioMetaSnapshot: ItineraryPortfolioMeta = {
+  totalFilteredCount: 0,
+  hasMore: false,
+  stats: null,
+  isLoadingMore: false,
+  search: '',
+  status: 'all',
+};
+let portfolioMetaListeners: (() => void)[] = [];
+
+function updatePortfolioMeta(patch: Partial<ItineraryPortfolioMeta>) {
+  portfolioMetaSnapshot = { ...portfolioMetaSnapshot, ...patch };
+  portfolioMetaListeners.forEach(cb => {
+    try { cb(); } catch (_) {}
+  });
+}
+
+export function useItineraryPortfolioMeta(): ItineraryPortfolioMeta {
+  return useSyncExternalStore(
+    (cb) => {
+      portfolioMetaListeners.push(cb);
+      return () => {
+        portfolioMetaListeners = portfolioMetaListeners.filter(l => l !== cb);
+      };
+    },
+    () => portfolioMetaSnapshot,
+    () => serverPortfolioMetaSnapshot
+  );
+}
 
 export function getSyncStatus(): { state: SyncState; lastSync: string } {
   return syncStatusSnapshot;
@@ -846,162 +908,377 @@ function notifySyncStatus(state: SyncState) {
   });
 }
 
-/**
- * Asynchronously synchronizes catalogs, itineraries, fleet, drivers, bookings, and settings
- * from the database API routes.
- * Updates local cache and localStorage, and dispatches storage update events.
- * Also checks if the local browser has unsynced itineraries (e.g. from local testing) and uploads them.
- */
-export async function syncFromCloudDatabase(): Promise<boolean> {
-  if (typeof window === 'undefined') return false;
-  notifySyncStatus('syncing');
+const CATALOG_CACHE_TS_KEY = 'lobo_catalog_sync_ts_v1';
+const CATALOG_TTL_MS = 5 * 60 * 1000; // 5 minutes stale-while-revalidate window
+const DEFAULT_PAGE_LIMIT = 40;
 
+let inFlightSyncPromise: Promise<boolean> | null = null;
+let lastSyncCompletedAtMs = 0;
+
+export function invalidateCatalogCache(): void {
+  if (typeof window === 'undefined') return;
   try {
-    const [destRes, hotelsRes, settingsRes, itinRes, fleetRes, driversRes, bookingsRes] = await Promise.all([
-      fetch('/api/destinations', { cache: 'no-store', credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null),
-      fetch('/api/hotels', { cache: 'no-store', credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null),
-      fetch('/api/settings', { cache: 'no-store', credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null),
-      fetch('/api/itineraries', { cache: 'no-store', credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null),
-      fetch('/api/fleet', { cache: 'no-store', credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null),
-      fetch('/api/drivers', { cache: 'no-store', credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null),
-      fetch('/api/bookings', { cache: 'no-store', credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null)
-    ]);
+    localStorage.removeItem(CATALOG_CACHE_TS_KEY);
+  } catch (_) {}
+}
 
-    let hasUpdates = false;
-
-    // 1. Sync Destinations & Attractions
-    if (destRes?.success) {
-      const deletedDests = getDeletedDestinations();
-      const deletedAtts = getDeletedAttractions();
-      const kemptyCleanUrl = 'https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/Kempty_Waterfalls.jpg/1280px-Kempty_Waterfalls.jpg';
-
-      if (Array.isArray(destRes.destinations) && destRes.destinations.length > 0) {
-        const filteredDests = destRes.destinations
-          .filter((d: Destination) => {
-            const lowerId = (d.id || '').toLowerCase();
-            const lowerName = (d.name || '').toLowerCase();
-            return !deletedDests.has(lowerId) && lowerId !== 'kempty-falls' && lowerName !== 'kempty falls';
-          })
-          .map((d: Destination) => {
-            if (d.id === 'mussoorie' && (!d.gallery || d.gallery.length === 0)) {
-              return { ...d, gallery: [kemptyCleanUrl] };
-            }
-            return d;
-          });
-
-        destinationsCache = filteredDests;
-        localStorage.setItem(STORAGE_KEYS.DESTINATIONS, JSON.stringify(filteredDests));
-        hasUpdates = true;
-      }
-      if (Array.isArray(destRes.attractions) && destRes.attractions.length > 0) {
-        const filteredAtts = destRes.attractions
-          .filter((a: Attraction) => {
-            const lowerId = (a.id || '').toLowerCase();
-            return !deletedAtts.has(lowerId);
-          })
-          .map((a: Attraction) => {
-            if (a.id === 'mussoorie-kempty-falls' || (a.name && (a.name.toLowerCase() === 'kempty falls' || a.name.toLowerCase() === 'kempty falls cascades'))) {
-              return {
-                ...a,
-                destinationId: 'mussoorie',
-                destinationName: 'Mussoorie',
-                name: 'Kempty Falls',
-                image: kemptyCleanUrl
-              };
-            }
-            return a;
-          });
-
-        attractionsCache = filteredAtts;
-        localStorage.setItem(STORAGE_KEYS.ATTRACTIONS, JSON.stringify(filteredAtts));
-        hasUpdates = true;
-      }
-    }
-
-    // 2. Sync Hotels
-    if (hotelsRes?.success && Array.isArray(hotelsRes.hotels) && hotelsRes.hotels.length > 0) {
-      hotelsCache = hotelsRes.hotels;
-      localStorage.setItem(STORAGE_KEYS.HOTELS, JSON.stringify(hotelsRes.hotels));
-      hasUpdates = true;
-    }
-
-    // 3. Sync Settings
-    if (settingsRes?.success && settingsRes.settings) {
-      settingsCache = sanitizeSettings(settingsRes.settings);
-      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settingsCache));
-      hasUpdates = true;
-    }
-
-    // 4. Sync Itineraries (PostgreSQL is Single Source of Truth)
-    if (itinRes?.success && Array.isArray(itinRes.itineraries)) {
-      const serverItins: Itinerary[] = itinRes.itineraries;
-      itinerariesCache = serverItins;
-      localStorage.setItem(STORAGE_KEYS.ITINERARIES, JSON.stringify(serverItins));
-      hasUpdates = true;
-    }
-
-    // 5. Sync Fleet
-    if (fleetRes?.success && Array.isArray(fleetRes.fleet)) {
-      const deletedFleet = getDeletedFleet();
-      const cleanFleet = fleetRes.fleet.filter((v: FleetVehicle) => !deletedFleet.has(v.id.toLowerCase().trim()) && !v.isDeleted);
-      fleetCache = cleanFleet;
-      localStorage.setItem(STORAGE_KEYS.FLEET, JSON.stringify(cleanFleet));
-      hasUpdates = true;
-    }
-
-    // 6. Sync Drivers
-    if (driversRes?.success && Array.isArray(driversRes.drivers)) {
-      driversCache = driversRes.drivers;
-      localStorage.setItem(STORAGE_KEYS.DRIVERS, JSON.stringify(driversRes.drivers));
-      hasUpdates = true;
-    }
-
-    // 7. Sync Bookings
-    if (bookingsRes?.success && Array.isArray(bookingsRes.bookings)) {
-      bookingsCache = bookingsRes.bookings;
-      localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookingsRes.bookings));
-      hasUpdates = true;
-    }
-
-    if (hasUpdates) {
-      window.dispatchEvent(new Event('lobo_storage_updated'));
-    }
-
-    notifySyncStatus('synced');
-    return true;
-  } catch (err) {
-    console.warn('[Storage] Cloud sync error:', err);
-    notifySyncStatus('offline');
+function isCatalogCacheFresh(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const tsRaw = localStorage.getItem(CATALOG_CACHE_TS_KEY);
+    if (!tsRaw) return false;
+    const age = Date.now() - parseInt(tsRaw, 10);
+    if (Number.isNaN(age) || age > CATALOG_TTL_MS) return false;
+    const hasDests = Boolean(destinationsCache && destinationsCache.length > 0) || Boolean(localStorage.getItem(STORAGE_KEYS.DESTINATIONS));
+    const hasHotels = Boolean(hotelsCache && hotelsCache.length > 0) || Boolean(localStorage.getItem(STORAGE_KEYS.HOTELS));
+    return hasDests && hasHotels;
+  } catch (_) {
     return false;
   }
 }
 
-// Background Cloud Sync & Fast Periodic Polling + Event Listeners
-if (typeof window !== 'undefined') {
-  setTimeout(() => {
-    syncFromCloudDatabase().catch(() => {});
-  }, 100);
+function mergeItineraryListsPreservingFull(serverList: Itinerary[], existingList: Itinerary[] | null): Itinerary[] {
+  if (!Array.isArray(existingList) || existingList.length === 0) return serverList;
+  const fullById = new Map<string, Itinerary>();
+  existingList.forEach(item => {
+    if (item && item.id && Array.isArray(item.days) && item.days.length > 0) {
+      fullById.set(item.id, item);
+    }
+  });
+  return serverList.map(summary => {
+    const cachedFull = fullById.get(summary.id);
+    if (
+      cachedFull &&
+      (!summary.days || summary.days.length === 0) &&
+      cachedFull.updatedAt === summary.updatedAt &&
+      cachedFull.version === summary.version
+    ) {
+      return cachedFull;
+    }
+    return summary;
+  });
+}
 
-  // Poll every 6 seconds for fast cross-device sync
+export interface SyncCloudOptions {
+  force?: boolean;
+  includeCatalogs?: boolean;
+  limit?: number;
+  search?: string;
+  status?: string;
+}
+
+/**
+ * Asynchronously synchronizes itineraries (lightweight summaries) and operational state
+ * from cloud PostgreSQL API routes, using SWR TTL caching for static catalogs.
+ */
+export async function syncFromCloudDatabase(options: SyncCloudOptions = {}): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  const {
+    force = false,
+    includeCatalogs = false,
+    limit = DEFAULT_PAGE_LIMIT,
+    search = portfolioMetaSnapshot.search || '',
+    status = portfolioMetaSnapshot.status || 'all',
+  } = options;
+
+  // Deduplicate concurrent sync calls and prevent redundant rapid polls
+  if (inFlightSyncPromise && !force) {
+    return inFlightSyncPromise;
+  }
+  if (!force && Date.now() - lastSyncCompletedAtMs < 3000) {
+    return true;
+  }
+
+  const shouldFetchCatalogs = force || includeCatalogs || !isCatalogCacheFresh();
+
+  const runSync = async (): Promise<boolean> => {
+    notifySyncStatus('syncing');
+
+    try {
+      const itinParams = new URLSearchParams({
+        limit: String(limit),
+        offset: '0',
+      });
+      if (search.trim()) itinParams.set('search', search.trim());
+      if (status && status !== 'all') itinParams.set('status', status);
+
+      const [destRes, hotelsRes, settingsRes, itinRes, fleetRes, driversRes, bookingsRes] = await Promise.all([
+        shouldFetchCatalogs
+          ? fetch('/api/destinations', { credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null)
+          : Promise.resolve(null),
+        shouldFetchCatalogs
+          ? fetch('/api/hotels', { credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null)
+          : Promise.resolve(null),
+        fetch('/api/settings', { cache: 'no-store', credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null),
+        fetch(`/api/itineraries?${itinParams.toString()}`, { cache: 'no-store', credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null),
+        shouldFetchCatalogs
+          ? fetch('/api/fleet', { cache: 'no-store', credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null)
+          : Promise.resolve(null),
+        shouldFetchCatalogs
+          ? fetch('/api/drivers', { cache: 'no-store', credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null)
+          : Promise.resolve(null),
+        fetch('/api/bookings', { cache: 'no-store', credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null)
+      ]);
+
+      let hasUpdates = false;
+      let catalogsSynced = false;
+
+      // 1. Sync Destinations & Attractions
+      if (destRes?.success) {
+        const deletedDests = getDeletedDestinations();
+        const deletedAtts = getDeletedAttractions();
+        const kemptyCleanUrl = 'https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/Kempty_Waterfalls.jpg/1280px-Kempty_Waterfalls.jpg';
+
+        if (Array.isArray(destRes.destinations) && destRes.destinations.length > 0) {
+          const filteredDests = destRes.destinations
+            .filter((d: Destination) => {
+              const lowerId = (d.id || '').toLowerCase();
+              const lowerName = (d.name || '').toLowerCase();
+              return !deletedDests.has(lowerId) && lowerId !== 'kempty-falls' && lowerName !== 'kempty falls';
+            })
+            .map((d: Destination) => {
+              if (d.id === 'mussoorie' && (!d.gallery || d.gallery.length === 0)) {
+                return { ...d, gallery: [kemptyCleanUrl] };
+              }
+              return d;
+            });
+
+          destinationsCache = filteredDests;
+          try { localStorage.setItem(STORAGE_KEYS.DESTINATIONS, JSON.stringify(filteredDests)); } catch (_) {}
+          hasUpdates = true;
+          catalogsSynced = true;
+        }
+        if (Array.isArray(destRes.attractions) && destRes.attractions.length > 0) {
+          const filteredAtts = destRes.attractions
+            .filter((a: Attraction) => {
+              const lowerId = (a.id || '').toLowerCase();
+              return !deletedAtts.has(lowerId);
+            })
+            .map((a: Attraction) => {
+              if (a.id === 'mussoorie-kempty-falls' || (a.name && (a.name.toLowerCase() === 'kempty falls' || a.name.toLowerCase() === 'kempty falls cascades'))) {
+                return {
+                  ...a,
+                  destinationId: 'mussoorie',
+                  destinationName: 'Mussoorie',
+                  name: 'Kempty Falls',
+                  image: kemptyCleanUrl
+                };
+              }
+              return a;
+            });
+
+          attractionsCache = filteredAtts;
+          try { localStorage.setItem(STORAGE_KEYS.ATTRACTIONS, JSON.stringify(filteredAtts)); } catch (_) {}
+          hasUpdates = true;
+          catalogsSynced = true;
+        }
+      }
+
+      // 2. Sync Hotels
+      if (hotelsRes?.success && Array.isArray(hotelsRes.hotels) && hotelsRes.hotels.length > 0) {
+        hotelsCache = hotelsRes.hotels;
+        try { localStorage.setItem(STORAGE_KEYS.HOTELS, JSON.stringify(hotelsRes.hotels)); } catch (_) {}
+        hasUpdates = true;
+        catalogsSynced = true;
+      }
+
+      if (catalogsSynced) {
+        try { localStorage.setItem(CATALOG_CACHE_TS_KEY, String(Date.now())); } catch (_) {}
+      }
+
+      // 3. Sync Settings
+      if (settingsRes?.success && settingsRes.settings) {
+        settingsCache = sanitizeSettings(settingsRes.settings);
+        try { localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settingsCache)); } catch (_) {}
+        hasUpdates = true;
+      }
+
+      // 4. Sync Itineraries (Lightweight Summaries + Portfolio Stats)
+      if (itinRes?.success && Array.isArray(itinRes.itineraries)) {
+        const merged = mergeItineraryListsPreservingFull(itinRes.itineraries, itinerariesCache);
+        itinerariesCache = merged;
+        try { localStorage.setItem(STORAGE_KEYS.ITINERARIES, JSON.stringify(merged)); } catch (_) {}
+        updatePortfolioMeta({
+          totalFilteredCount: typeof itinRes.totalFilteredCount === 'number' ? itinRes.totalFilteredCount : merged.length,
+          hasMore: Boolean(itinRes.hasMore),
+          stats: itinRes.stats || portfolioMetaSnapshot.stats,
+          search,
+          status,
+        });
+        hasUpdates = true;
+      }
+
+      // 5. Sync Fleet
+      if (fleetRes?.success && Array.isArray(fleetRes.fleet)) {
+        const deletedFleet = getDeletedFleet();
+        const cleanFleet = fleetRes.fleet.filter((v: FleetVehicle) => !deletedFleet.has(v.id.toLowerCase().trim()) && !v.isDeleted);
+        fleetCache = cleanFleet;
+        try { localStorage.setItem(STORAGE_KEYS.FLEET, JSON.stringify(cleanFleet)); } catch (_) {}
+        hasUpdates = true;
+      }
+
+      // 6. Sync Drivers
+      if (driversRes?.success && Array.isArray(driversRes.drivers)) {
+        driversCache = driversRes.drivers;
+        try { localStorage.setItem(STORAGE_KEYS.DRIVERS, JSON.stringify(driversRes.drivers)); } catch (_) {}
+        hasUpdates = true;
+      }
+
+      // 7. Sync Bookings
+      if (bookingsRes?.success && Array.isArray(bookingsRes.bookings)) {
+        bookingsCache = bookingsRes.bookings;
+        try { localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookingsRes.bookings)); } catch (_) {}
+        hasUpdates = true;
+      }
+
+      if (hasUpdates) {
+        window.dispatchEvent(new Event('lobo_storage_updated'));
+      }
+
+      lastSyncCompletedAtMs = Date.now();
+      notifySyncStatus('synced');
+      return true;
+    } catch (err) {
+      console.warn('[Storage] Cloud sync error:', err);
+      notifySyncStatus('offline');
+      return false;
+    } finally {
+      inFlightSyncPromise = null;
+    }
+  };
+
+  inFlightSyncPromise = runSync();
+  return inFlightSyncPromise;
+}
+
+/**
+ * Fetches server-filtered/paginated itinerary summaries cleanly when searching or switching status tabs.
+ */
+export async function fetchItinerariesPageAsync(
+  search: string = '',
+  status: string = 'all',
+  limit: number = DEFAULT_PAGE_LIMIT,
+  offset: number = 0
+): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams({
+      limit: String(limit),
+      offset: String(offset),
+    });
+    if (search.trim()) params.set('search', search.trim());
+    if (status && status !== 'all') params.set('status', status);
+
+    const res = await fetch(`/api/itineraries?${params.toString()}`, {
+      cache: 'no-store',
+      credentials: 'include',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success || !Array.isArray(data.itineraries)) {
+      return false;
+    }
+
+    const incoming: Itinerary[] = data.itineraries;
+    if (offset === 0) {
+      itinerariesCache = mergeItineraryListsPreservingFull(incoming, itinerariesCache);
+      try { localStorage.setItem(STORAGE_KEYS.ITINERARIES, JSON.stringify(itinerariesCache)); } catch (_) {}
+    } else {
+      const existing = Array.isArray(itinerariesCache) ? itinerariesCache : getItineraries();
+      const seenIds = new Set(existing.map(i => i.id));
+      const appended = [
+        ...existing,
+        ...incoming.filter(i => !seenIds.has(i.id)),
+      ];
+      itinerariesCache = appended;
+    }
+
+    updatePortfolioMeta({
+      totalFilteredCount: typeof data.totalFilteredCount === 'number' ? data.totalFilteredCount : (itinerariesCache?.length || 0),
+      hasMore: Boolean(data.hasMore),
+      stats: data.stats || portfolioMetaSnapshot.stats,
+      isLoadingMore: false,
+      search,
+      status,
+    });
+    window.dispatchEvent(new Event('lobo_storage_updated'));
+    return true;
+  } catch (err) {
+    console.warn('[Storage] fetchItinerariesPageAsync error:', err);
+    updatePortfolioMeta({ isLoadingMore: false });
+    return false;
+  }
+}
+
+export async function loadMoreItinerariesAsync(): Promise<boolean> {
+  if (portfolioMetaSnapshot.isLoadingMore || !portfolioMetaSnapshot.hasMore) return false;
+  updatePortfolioMeta({ isLoadingMore: true });
+  const currentCount = Array.isArray(itinerariesCache) ? itinerariesCache.length : 0;
+  return fetchItinerariesPageAsync(
+    portfolioMetaSnapshot.search,
+    portfolioMetaSnapshot.status,
+    DEFAULT_PAGE_LIMIT,
+    currentCount
+  );
+}
+
+/**
+ * Fetches the complete full itinerary record (including all days, photos, shopping toggles,
+ * custom vehicles, flight legs, and category-wise hotel pricing) by ID or reference number.
+ */
+export async function getFullItineraryByIdAsync(idOrRef: string): Promise<Itinerary | null> {
+  if (!idOrRef) return null;
+  if (typeof window === 'undefined') {
+    return getItineraryById(idOrRef) || null;
+  }
+
+  try {
+    const res = await fetch(`/api/itineraries/${encodeURIComponent(idOrRef)}`, {
+      cache: 'no-store',
+      credentials: 'include',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success && data.itinerary) {
+      const fullRecord = data.itinerary as Itinerary;
+      const current = Array.isArray(itinerariesCache) ? [...itinerariesCache] : getItineraries();
+      const idx = current.findIndex(item => item.id === fullRecord.id);
+      if (idx >= 0) {
+        current[idx] = fullRecord;
+      } else {
+        current.unshift(fullRecord);
+      }
+      itinerariesCache = current;
+      try { localStorage.setItem(STORAGE_KEYS.ITINERARIES, JSON.stringify(current)); } catch (_) {}
+      window.dispatchEvent(new Event('lobo_storage_updated'));
+      return fullRecord;
+    }
+  } catch (err) {
+    console.warn('[Storage] getFullItineraryByIdAsync error, falling back to local cache:', err);
+  }
+
+  const cached = getItineraryById(idOrRef);
+  return cached && Array.isArray(cached.days) && cached.days.length > 0 ? cached : (cached || null);
+}
+
+// Background Cloud Sync (throttled 30s interval + visibility/focus refresh without redundant catalog downloads)
+if (typeof window !== 'undefined') {
   setInterval(() => {
     if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-      syncFromCloudDatabase().catch(() => {});
+      syncFromCloudDatabase({ force: false, includeCatalogs: false }).catch(() => {});
     }
-  }, 6000);
+  }, 30000);
 
-  // Instant re-sync when switching back to tab or unlocking mobile screen
   window.addEventListener('focus', () => {
-    syncFromCloudDatabase().catch(() => {});
+    syncFromCloudDatabase({ force: false, includeCatalogs: false }).catch(() => {});
   });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      syncFromCloudDatabase().catch(() => {});
+      syncFromCloudDatabase({ force: false, includeCatalogs: false }).catch(() => {});
     }
   });
 
   window.addEventListener('online', () => {
-    syncFromCloudDatabase().catch(() => {});
+    syncFromCloudDatabase({ force: false, includeCatalogs: false }).catch(() => {});
   });
 }
 
@@ -1476,6 +1753,7 @@ export async function deleteFleetVehicleAsync(id: string): Promise<{ success: bo
     const updated = current.filter(v => v.id !== id);
     fleetCache = updated;
     setStorageItem(STORAGE_KEYS.FLEET, updated);
+    invalidateCatalogCache();
     notifySyncStatus('synced');
     return { success: true };
   } catch (err: any) {
@@ -1563,6 +1841,7 @@ export async function saveDriverAsync(driver: Driver): Promise<{ success: boolea
     }
     driversCache = updated;
     setStorageItem(STORAGE_KEYS.DRIVERS, updated);
+    invalidateCatalogCache();
     notifySyncStatus('synced');
     return { success: true, driver: saved };
   } catch (err: any) {
@@ -1593,6 +1872,7 @@ export async function deleteDriverAsync(id: string): Promise<{ success: boolean;
     const updated = current.filter(d => d.id !== id);
     driversCache = updated;
     setStorageItem(STORAGE_KEYS.DRIVERS, updated);
+    invalidateCatalogCache();
     notifySyncStatus('synced');
     return { success: true };
   } catch (err: any) {

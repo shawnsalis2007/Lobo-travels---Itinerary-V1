@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   PlusCircle, 
   Search, 
@@ -28,7 +28,13 @@ import {
 } from 'lucide-react';
 import { Itinerary, BookingStatus, Destination, Attraction, Hotel, VehicleOption, AppSettings } from '@/types';
 import { formatDateDMY } from '@/lib/utils';
-import { useSyncStatus, syncFromCloudDatabase } from '@/lib/storage';
+import {
+  useSyncStatus,
+  useItineraryPortfolioMeta,
+  syncFromCloudDatabase,
+  fetchItinerariesPageAsync,
+  loadMoreItinerariesAsync,
+} from '@/lib/storage';
 
 interface DashboardProps {
   itineraries: Itinerary[];
@@ -37,6 +43,7 @@ interface DashboardProps {
   hotels?: Hotel[];
   vehicles?: VehicleOption[];
   settings?: AppSettings;
+  isLoadingData?: boolean;
   onNewItinerary: () => void;
   onViewItinerary: (id: string) => void;
   onEditItinerary: (id: string) => void;
@@ -47,13 +54,14 @@ interface DashboardProps {
   onNavigateTab: (tab: string) => void;
 }
 
-export default function Dashboard({
+const Dashboard = React.memo(function Dashboard({
   itineraries,
   destinations,
   attractions,
   hotels,
   vehicles,
   settings,
+  isLoadingData = false,
   onNewItinerary,
   onViewItinerary,
   onEditItinerary,
@@ -70,12 +78,27 @@ export default function Dashboard({
   const [deletedItineraries, setDeletedItineraries] = useState<Itinerary[]>([]);
   const [protectedWarningRef, setProtectedWarningRef] = useState<string | null>(null);
   const syncStatus = useSyncStatus();
+  const portfolioMeta = useItineraryPortfolioMeta();
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const hasMountedFilterRef = useRef(false);
+
+  // Trigger server-side search & status filtering when query or tab changes (keeps older itineraries searchable beyond page 1)
+  useEffect(() => {
+    if (!hasMountedFilterRef.current) {
+      hasMountedFilterRef.current = true;
+      return;
+    }
+    if (showRecycleBin) return;
+    const timer = setTimeout(() => {
+      fetchItinerariesPageAsync(searchTerm, statusFilter, 40, 0).catch(() => {});
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchTerm, statusFilter, showRecycleBin]);
 
   const handleSyncDatabase = async () => {
     setIsSyncing(true);
     try {
-      await syncFromCloudDatabase();
+      await syncFromCloudDatabase({ force: true, includeCatalogs: true, search: searchTerm, status: statusFilter });
     } finally {
       setTimeout(() => setIsSyncing(false), 500);
     }
@@ -83,7 +106,7 @@ export default function Dashboard({
 
   const fetchRecycleBin = async () => {
     try {
-      const res = await fetch('/api/itineraries?includeDeleted=true', { cache: 'no-store' });
+      const res = await fetch('/api/itineraries?includeDeleted=true&summary=false', { cache: 'no-store' });
       const data = await res.json().catch(() => ({}));
       if (res.ok && Array.isArray(data.itineraries)) {
         setDeletedItineraries(data.itineraries.filter((i: Itinerary) => i.isDeleted));
@@ -117,18 +140,21 @@ export default function Dashboard({
     }
   };
 
-  // Statistics calculation
+  // Statistics calculation (uses server portfolio stats across all records when available)
   const safeItineraries = Array.isArray(itineraries) ? itineraries.filter(Boolean) : [];
   const activeItineraries = safeItineraries.filter(i => !i.isDeleted);
-  const totalCount = activeItineraries.length;
-  const draftCount = activeItineraries.filter(i => (i.status || '').toLowerCase() === 'draft').length;
-  const sentOrGenCount = activeItineraries.filter(i => (i.status || '').toLowerCase() === 'generated' || (i.status || '').toLowerCase() === 'sent').length;
-  const confirmedCount = activeItineraries.filter(i => (i.status || '').toLowerCase() === 'confirmed').length;
-  const cancelledCount = activeItineraries.filter(i => (i.status || '').toLowerCase() === 'cancelled').length;
+  const serverStats = portfolioMeta.stats;
+  const totalCount = serverStats ? serverStats.totalCount : activeItineraries.length;
+  const draftCount = serverStats ? serverStats.draftCount : activeItineraries.filter(i => (i.status || '').toLowerCase() === 'draft').length;
+  const sentOrGenCount = serverStats ? serverStats.sentOrGenCount : activeItineraries.filter(i => (i.status || '').toLowerCase() === 'generated' || (i.status || '').toLowerCase() === 'sent').length;
+  const confirmedCount = serverStats ? serverStats.confirmedCount : activeItineraries.filter(i => (i.status || '').toLowerCase() === 'confirmed').length;
+  const cancelledCount = serverStats ? serverStats.cancelledCount : activeItineraries.filter(i => (i.status || '').toLowerCase() === 'cancelled').length;
 
-  const totalTourValue = activeItineraries
-    .filter(i => (i.status || '').toLowerCase() !== 'cancelled')
-    .reduce((sum, item) => sum + (item.totalCost || 0), 0);
+  const totalTourValue = serverStats
+    ? serverStats.totalTourValue
+    : activeItineraries
+        .filter(i => (i.status || '').toLowerCase() !== 'cancelled')
+        .reduce((sum, item) => sum + (item.totalCost || 0), 0);
 
   // Filtered list
   const currentList = showRecycleBin ? (Array.isArray(deletedItineraries) ? deletedItineraries.filter(Boolean) : []) : activeItineraries;
@@ -513,7 +539,13 @@ export default function Dashboard({
         </div>
 
         {/* Table Content */}
-        {filteredItineraries.length === 0 ? (
+        {isLoadingData && filteredItineraries.length === 0 ? (
+          <div className="p-5 space-y-3 animate-pulse">
+            {[1, 2, 3, 4, 5].map(idx => (
+              <div key={idx} className="h-12 rounded-xl bg-slate-100 border border-slate-200/70" />
+            ))}
+          </div>
+        ) : filteredItineraries.length === 0 ? (
           <div className="py-16 text-center px-4">
             <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-3 text-slate-400">
               <FileCheck2 className="w-6 h-6" />
@@ -710,7 +742,7 @@ export default function Dashboard({
                         {itn.tourName}
                       </div>
                       <div className="text-[10px] text-slate-400">
-                        {itn.days?.length || 0}D • By: {itn.createdBy || 'system'}
+                        {itn.daysCount || itn.days?.length || 0}D • By: {itn.createdBy || 'system'}
                       </div>
                     </td>
 
@@ -860,6 +892,29 @@ export default function Dashboard({
               </tbody>
             </table>
           </div>
+
+          {!showRecycleBin && (portfolioMeta.hasMore || filteredItineraries.length > 0) && (
+            <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/70 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+              <span>
+                Showing <strong className="text-slate-800">{filteredItineraries.length}</strong>
+                {portfolioMeta.totalFilteredCount > filteredItineraries.length
+                  ? <> of <strong className="text-slate-800">{portfolioMeta.totalFilteredCount}</strong></>
+                  : null}{' '}
+                itinerar{filteredItineraries.length === 1 ? 'y' : 'ies'}
+              </span>
+              {portfolioMeta.hasMore && (
+                <button
+                  type="button"
+                  onClick={() => loadMoreItinerariesAsync()}
+                  disabled={portfolioMeta.isLoadingMore}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#151521] hover:bg-[#26214F] text-white font-semibold text-xs transition disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${portfolioMeta.isLoadingMore ? 'animate-spin' : ''}`} />
+                  <span>{portfolioMeta.isLoadingMore ? 'Loading more...' : 'Load More Itineraries'}</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -920,4 +975,6 @@ export default function Dashboard({
       )}
     </div>
   );
-}
+});
+
+export default Dashboard;

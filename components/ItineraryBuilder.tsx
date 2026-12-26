@@ -183,7 +183,7 @@ function computePayment(totalCost: number, advancePaid: number) {
 
 // generateAutoDayDescription is imported and re-exported above from '@/lib/narrative-generator'
 
-export default function ItineraryBuilder({
+function ItineraryBuilder({
   initialItinerary,
   destinations,
   attractions: initialAttractions,
@@ -10312,3 +10312,5 @@ export default function ItineraryBuilder({
     </div>
   );
 }
+
+export default React.memo(ItineraryBuilder);

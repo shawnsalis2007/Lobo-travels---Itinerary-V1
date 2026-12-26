@@ -70,11 +70,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Reset failed login counter on successful password
-    await resetDbFailedLogin(user.id);
-
-    // Get brand
-    const brand = await getDbBrandById(user.brandId);
+    // Reset failed login counter & fetch brand in parallel
+    const [, brand] = await Promise.all([
+      resetDbFailedLogin(user.id),
+      getDbBrandById(user.brandId)
+    ]);
     if (!brand || (brand.status === 'suspended' && user.role !== 'super_admin')) {
       return NextResponse.json(
         { success: false, error: 'The brand associated with this account is currently suspended.' },
@@ -82,20 +82,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Create session
+    // Create session and record activity log in parallel
     const token = generateSessionToken();
     const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000);
-    await saveDbSession(token, user.id, user.brandId, expiresAt);
-
-    await logDbActivity({
-      brandId: user.brandId,
-      userId: user.id,
-      userEmail: user.email,
-      action: 'login',
-      entityType: 'user',
-      entityId: user.id,
-      details: { role: user.role }
-    });
+    await Promise.all([
+      saveDbSession(token, user.id, user.brandId, expiresAt),
+      logDbActivity({
+        brandId: user.brandId,
+        userId: user.id,
+        userEmail: user.email,
+        action: 'login',
+        entityType: 'user',
+        entityId: user.id,
+        details: { role: user.role }
+      })
+    ]);
 
     const safeUser = {
       id: user.id,

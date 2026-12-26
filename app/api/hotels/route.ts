@@ -15,6 +15,10 @@ const NO_CACHE_HEADERS = {
   'Expires': '0'
 };
 
+const CATALOG_CACHE_HEADERS = {
+  'Cache-Control': 'private, max-age=60, stale-while-revalidate=300'
+};
+
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
@@ -31,7 +35,7 @@ export async function GET(req: NextRequest) {
       hotels,
       provider: dbInfo.label,
       isCloud: dbInfo.isCloud
-    }, { headers: NO_CACHE_HEADERS });
+    }, { headers: CATALOG_CACHE_HEADERS });
   } catch (error: any) {
     console.error('API /api/hotels GET error:', error);
     return NextResponse.json(

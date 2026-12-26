@@ -40,7 +40,6 @@ import {
   PlaneTakeoff
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { exportElementToPdf } from '@/lib/pdf-export';
 import { getVoucherReferenceNumber } from '@/lib/storage';
 import { COMPREHENSIVE_ATTRACTIONS, COMPREHENSIVE_DESTINATIONS, getAttractionImage } from '@/lib/catalog-data';
 import { formatDateDMY, formatDayDate, getDayDateISO, resolveFlightDisplayDate } from '@/lib/utils';
@@ -62,7 +61,7 @@ interface ItineraryPreviewProps {
   onBack: () => void;
 }
 
-export default function ItineraryPreview({
+function ItineraryPreview({
   itinerary: initialItinerary,
   settings,
   destinations = [],
@@ -950,6 +949,7 @@ export default function ItineraryPreview({
         .replace(/-+/g, '-');
       const filename = `${itinerary.referenceNumber}_${sanitizedName}_Proposal.pdf`;
 
+      const { exportElementToPdf } = await import('@/lib/pdf-export');
       await exportElementToPdf(previewContainerRef.current, filename);
     } catch (e) {
       console.error('PDF export failed, print fallback executed', e);
@@ -2463,244 +2463,315 @@ export default function ItineraryPreview({
               )}
 
               {/* Commercial Price & Payment Plan (If Enabled) */}
-              {itinerary.showCostInItinerary && (
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-900 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                      <IndianRupee className="w-3.5 h-3.5 text-emerald-600" />
-                      Commercial Tour Valuation & Terms
-                    </span>
-                    <span className="font-black text-slate-950 text-base">
-                      {itinerary.currencySymbol}{itinerary.totalCost.toLocaleString('en-IN')} Total Net
-                    </span>
-                  </div>
+              {itinerary.showCostInItinerary && (() => {
+                const enabledTiers = itinerary.enabledHotelTiers || { star3: true, star4: true, star5: true };
+                const isCategoryWise = itinerary.hotelConfigMode === 'category_wise';
+                const currSym = itinerary.currencySymbol || '₹';
 
-                  {/* Multi-Tiered & Category-Wise Comparative Pricing Cards */}
-                  {itinerary.hotelTiersEnabled && (() => {
-                    const enabledTiers = itinerary.enabledHotelTiers || { star3: true, star4: true, star5: true };
-                    const isCategoryWise = itinerary.hotelConfigMode === 'category_wise';
-                    const currSym = itinerary.currencySymbol || '₹';
-                    const enabledCount = (enabledTiers.star3 !== false ? 1 : 0) + (enabledTiers.star4 !== false ? 1 : 0) + (enabledTiers.star5 !== false ? 1 : 0);
-                    const gridClass = enabledCount === 1 ? 'grid-cols-1' : enabledCount === 2 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-3';
+                const tierCards: Array<{
+                  tierKey: 'threeStar' | 'fourStar' | 'fiveStar';
+                  starTier: HotelStarTier;
+                  label: string;
+                  enabled: boolean;
+                  fallbackCost: number;
+                  activeWrapClass: string;
+                  hoverBorderClass: string;
+                  titleTextClass: string;
+                  starIconClass: string;
+                  activeBadgeClass: string;
+                  optionHighlightClass: string;
+                }> = [
+                  {
+                    tierKey: 'threeStar',
+                    starTier: '3_star',
+                    label: '3★ Comfort',
+                    enabled: enabledTiers.star3 !== false,
+                    fallbackCost: Math.round(itinerary.totalCost * 0.85),
+                    activeWrapClass: 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-400/50 shadow-sm',
+                    hoverBorderClass: 'hover:border-amber-300',
+                    titleTextClass: 'text-amber-900',
+                    starIconClass: 'text-amber-500 fill-amber-500',
+                    activeBadgeClass: 'bg-amber-500 text-slate-950',
+                    optionHighlightClass: 'bg-amber-100/80 border-amber-400 text-amber-950',
+                  },
+                  {
+                    tierKey: 'fourStar',
+                    starTier: '4_star',
+                    label: '4★ Deluxe',
+                    enabled: enabledTiers.star4 !== false,
+                    fallbackCost: itinerary.totalCost,
+                    activeWrapClass: 'bg-blue-50/80 border-blue-400 ring-2 ring-blue-400/50 shadow-sm',
+                    hoverBorderClass: 'hover:border-blue-300',
+                    titleTextClass: 'text-blue-900',
+                    starIconClass: 'text-blue-500 fill-blue-500',
+                    activeBadgeClass: 'bg-blue-600 text-white',
+                    optionHighlightClass: 'bg-blue-100/80 border-blue-400 text-blue-950',
+                  },
+                  {
+                    tierKey: 'fiveStar',
+                    starTier: '5_star',
+                    label: '5★ Luxury',
+                    enabled: enabledTiers.star5 !== false,
+                    fallbackCost: Math.round(itinerary.totalCost * 1.3),
+                    activeWrapClass: 'bg-purple-50/80 border-purple-400 ring-2 ring-purple-400/50 shadow-sm',
+                    hoverBorderClass: 'hover:border-purple-300',
+                    titleTextClass: 'text-purple-900',
+                    starIconClass: 'text-purple-500 fill-purple-500',
+                    activeBadgeClass: 'bg-purple-600 text-white',
+                    optionHighlightClass: 'bg-purple-100/80 border-purple-400 text-purple-950',
+                  },
+                ];
 
-                    const tierCards: Array<{
-                      tierKey: 'threeStar' | 'fourStar' | 'fiveStar';
-                      starTier: HotelStarTier;
-                      label: string;
-                      enabled: boolean;
-                      fallbackCost: number;
-                      activeWrapClass: string;
-                      hoverBorderClass: string;
-                      titleTextClass: string;
-                      starIconClass: string;
-                      activeBadgeClass: string;
-                      optionHighlightClass: string;
-                    }> = [
-                      {
-                        tierKey: 'threeStar',
-                        starTier: '3_star',
-                        label: '3★ Comfort',
-                        enabled: enabledTiers.star3 !== false,
-                        fallbackCost: Math.round(itinerary.totalCost * 0.85),
-                        activeWrapClass: 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-400/50 shadow-sm',
-                        hoverBorderClass: 'hover:border-amber-300',
-                        titleTextClass: 'text-amber-900',
-                        starIconClass: 'text-amber-500 fill-amber-500',
-                        activeBadgeClass: 'bg-amber-500 text-slate-950',
-                        optionHighlightClass: 'bg-amber-100/80 border-amber-400 text-amber-950',
-                      },
-                      {
-                        tierKey: 'fourStar',
-                        starTier: '4_star',
-                        label: '4★ Deluxe',
-                        enabled: enabledTiers.star4 !== false,
-                        fallbackCost: itinerary.totalCost,
-                        activeWrapClass: 'bg-blue-50/80 border-blue-400 ring-2 ring-blue-400/50 shadow-sm',
-                        hoverBorderClass: 'hover:border-blue-300',
-                        titleTextClass: 'text-blue-900',
-                        starIconClass: 'text-blue-500 fill-blue-500',
-                        activeBadgeClass: 'bg-blue-600 text-white',
-                        optionHighlightClass: 'bg-blue-100/80 border-blue-400 text-blue-950',
-                      },
-                      {
-                        tierKey: 'fiveStar',
-                        starTier: '5_star',
-                        label: '5★ Luxury',
-                        enabled: enabledTiers.star5 !== false,
-                        fallbackCost: Math.round(itinerary.totalCost * 1.3),
-                        activeWrapClass: 'bg-purple-50/80 border-purple-400 ring-2 ring-purple-400/50 shadow-sm',
-                        hoverBorderClass: 'hover:border-purple-300',
-                        titleTextClass: 'text-purple-900',
-                        starIconClass: 'text-purple-500 fill-purple-500',
-                        activeBadgeClass: 'bg-purple-600 text-white',
-                        optionHighlightClass: 'bg-purple-100/80 border-purple-400 text-purple-950',
-                      },
-                    ];
+                const enabledTierCards = tierCards.filter(c => c.enabled);
+                const hasMultiCategoryOptions = Boolean(
+                  itinerary.hotelTiersEnabled &&
+                  isCategoryWise &&
+                  enabledTierCards.some(c => getPreviewTierSlots(c.tierKey).count > 1)
+                );
 
-                    return (
-                      <div className={`grid ${gridClass} gap-2.5 pt-1`}>
-                        {tierCards.filter(c => c.enabled).map(card => {
-                          const tierPricing = itinerary.pricingTiers?.[card.tierKey];
-                          const tCost = tierPricing?.totalCost || card.fallbackCost;
-                          const trans = tierPricing?.transportCost ?? itinerary.transportRate ?? Math.round(tCost * 0.4);
-                          const accom = tierPricing?.accommodationCost ?? Math.max(0, tCost - trans);
-                          const isSelected = itinerary.selectedHotelTier === card.starTier;
-                          const slotInfo = getPreviewTierSlots(card.tierKey);
-                          const showMultiOptions = isCategoryWise && slotInfo.count > 1;
-                          const activeOptIdx = tierPricing?.activeOptionIndex ?? 0;
+                const optionCards = hasMultiCategoryOptions
+                  ? enabledTierCards.flatMap(card => {
+                      const tierPricing = itinerary.pricingTiers?.[card.tierKey];
+                      const tCost = tierPricing?.totalCost || card.fallbackCost;
+                      const trans = tierPricing?.transportCost ?? itinerary.transportRate ?? Math.round(tCost * 0.4);
+                      const slotInfo = getPreviewTierSlots(card.tierKey);
+                      const activeOptIdx = tierPricing?.activeOptionIndex ?? 0;
+                      const isTierSelected = itinerary.selectedHotelTier === card.starTier;
 
-                          return (
+                      return slotInfo.labels.map((optLbl, optIdx) => {
+                        const optPrice = tierPricing?.optionPrices?.[`opt-${optIdx}`] ?? (optIdx === 0 ? tCost : 0);
+                        const advanceVal = Number(itinerary.advancePaid || 0);
+                        const balanceVal = Math.max(0, optPrice - advanceVal);
+                        const accomVal = Math.max(0, optPrice - trans - (itinerary.flightRate || 0));
+                        const isOptSelected = isTierSelected && activeOptIdx === optIdx;
+
+                        return {
+                          key: `${card.tierKey}-opt-${optIdx}`,
+                          card,
+                          optIdx,
+                          optLbl,
+                          optPrice,
+                          advanceVal,
+                          balanceVal,
+                          trans,
+                          accomVal,
+                          isOptSelected,
+                        };
+                      });
+                    })
+                  : [];
+
+                const enabledCount = enabledTierCards.length;
+                const gridClass = enabledCount === 1 ? 'grid-cols-1' : enabledCount === 2 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-3';
+                const optionGridClass = optionCards.length === 1 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2';
+
+                return (
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-bold text-slate-900 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                        <IndianRupee className="w-3.5 h-3.5 text-emerald-600" />
+                        Commercial Tour Valuation & Terms
+                      </span>
+                      <span className="font-black text-slate-950 text-base">
+                        {currSym}{itinerary.totalCost.toLocaleString('en-IN')} Total Net
+                      </span>
+                    </div>
+
+                    {/* Multi-Tiered OR Individual Category Option Summary Cards */}
+                    {itinerary.hotelTiersEnabled && (
+                      hasMultiCategoryOptions ? (
+                        <div className={`grid ${optionGridClass} gap-2.5 pt-1`}>
+                          {optionCards.map(item => (
                             <div
-                              key={card.tierKey}
-                              onClick={() => !showMultiOptions && handleSwitchTier(card.starTier)}
-                              className={`${!showMultiOptions ? 'cursor-pointer' : ''} p-2.5 rounded-xl border transition ${
-                                isSelected ? card.activeWrapClass : `bg-white border-slate-200 ${card.hoverBorderClass}`
+                              key={item.key}
+                              onClick={() => handleSwitchCategoryOption(item.card.starTier, item.optIdx, item.optPrice)}
+                              style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+                              className={`cursor-pointer break-inside-avoid min-w-0 w-full box-border p-3 rounded-xl border transition space-y-2.5 ${
+                                item.isOptSelected
+                                  ? item.card.activeWrapClass
+                                  : `bg-white border-slate-200 ${item.card.hoverBorderClass}`
                               }`}
                             >
-                              <div className="flex items-center justify-between mb-1.5 gap-1">
-                                <span className={`font-black text-[11px] ${card.titleTextClass} flex items-center gap-1`}>
-                                  <Star className={`w-3 h-3 ${card.starIconClass}`} />
-                                  {card.label}
-                                </span>
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <Star className={`w-3.5 h-3.5 shrink-0 ${item.card.starIconClass}`} />
+                                  <span className={`font-black text-[11px] leading-snug break-words ${item.card.titleTextClass}`}>
+                                    {item.card.label} — OPT {item.optIdx + 1}: {item.optLbl}
+                                  </span>
+                                </div>
                                 <span
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleSwitchTier(card.starTier);
-                                  }}
-                                  className={`cursor-pointer text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                                    isSelected ? card.activeBadgeClass : 'bg-slate-100 text-slate-600'
+                                  className={`shrink-0 text-[9px] font-bold px-2 py-0.5 rounded uppercase tracking-wide ${
+                                    item.isOptSelected ? item.card.activeBadgeClass : 'bg-slate-100 text-slate-600'
                                   }`}
                                 >
-                                  {isSelected ? 'Selected' : 'Select'}
+                                  {item.isOptSelected ? 'Selected' : 'Select'}
                                 </span>
                               </div>
 
-                              {showMultiOptions ? (
-                                <div className="space-y-1.5">
-                                  {slotInfo.labels.map((optLbl, optIdx) => {
-                                    const optPrice = tierPricing?.optionPrices?.[`opt-${optIdx}`] ?? (optIdx === 0 ? tCost : 0);
-                                    const isOptActive = isSelected && activeOptIdx === optIdx;
-                                    return (
-                                      <div
-                                        key={optIdx}
-                                        onClick={() => handleSwitchCategoryOption(card.starTier, optIdx, optPrice)}
-                                        className={`cursor-pointer flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg border text-[11px] transition ${
-                                          isOptActive
-                                            ? `${card.optionHighlightClass} font-bold`
-                                            : 'bg-white/90 border-slate-200 text-slate-800 hover:border-slate-300'
-                                        }`}
-                                      >
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                          <span className="text-[9px] font-black px-1 py-0.2 rounded bg-slate-900 text-amber-300 shrink-0">
-                                            OPT {optIdx + 1}
-                                          </span>
-                                          <span className="truncate font-semibold">{optLbl}</span>
-                                        </div>
-                                        <span className="font-black whitespace-nowrap">
-                                          {optPrice > 0 ? `${currSym}${optPrice.toLocaleString('en-IN')}` : 'On Request'}
-                                        </span>
-                                      </div>
-                                    );
-                                  })}
+                              <div className="grid grid-cols-1 gap-1.5 text-[11px]">
+                                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/95 border border-slate-200">
+                                  <span className="text-slate-500 font-medium text-[10px]">Total Tour Package</span>
+                                  <span className="font-black text-slate-950 whitespace-nowrap">
+                                    {currSym}{item.optPrice.toLocaleString('en-IN')}
+                                  </span>
                                 </div>
-                              ) : (
-                                <div className="text-sm font-black text-slate-900">
-                                  {currSym}{tCost.toLocaleString('en-IN')}
+                                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/95 border border-slate-200">
+                                  <span className="text-slate-500 font-medium text-[10px]">Advance Deposit</span>
+                                  <span className="font-bold text-emerald-700 whitespace-nowrap">
+                                    {currSym}{item.advanceVal.toLocaleString('en-IN')}
+                                  </span>
                                 </div>
-                              )}
+                                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50/70 border border-amber-200">
+                                  <span className="text-amber-800 font-semibold text-[10px]">Balance Due</span>
+                                  <span className="font-black text-amber-950 whitespace-nowrap">
+                                    {currSym}{item.balanceVal.toLocaleString('en-IN')}
+                                  </span>
+                                </div>
+                              </div>
 
                               {itinerary.itemizedPriceSplit && (
-                                <div className="text-[9px] text-slate-500 mt-1.5 border-t border-slate-100 pt-1 space-y-0.5">
-                                  <div>Transport: {currSym}{trans.toLocaleString('en-IN')}</div>
-                                  <div>Hotels: {currSym}{accom.toLocaleString('en-IN')}</div>
+                                <div className="text-[9.5px] text-slate-500 border-t border-slate-200/80 pt-1.5 flex flex-wrap items-center justify-between gap-2">
+                                  <span>Transport: {currSym}{item.trans.toLocaleString('en-IN')}</span>
+                                  <span>Hotels: {currSym}{item.accomVal.toLocaleString('en-IN')}</span>
                                 </div>
                               )}
                             </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()}
+                          ))}
+                        </div>
+                      ) : (
+                        <div className={`grid ${gridClass} gap-2.5 pt-1`}>
+                          {enabledTierCards.map(card => {
+                            const tierPricing = itinerary.pricingTiers?.[card.tierKey];
+                            const tCost = tierPricing?.totalCost || card.fallbackCost;
+                            const trans = tierPricing?.transportCost ?? itinerary.transportRate ?? Math.round(tCost * 0.4);
+                            const accom = tierPricing?.accommodationCost ?? Math.max(0, tCost - trans);
+                            const isSelected = itinerary.selectedHotelTier === card.starTier;
 
-                  {/* Itemized Line-by-Line Rate Split */}
-                  {itinerary.itemizedPriceSplit && (() => {
-                    const comps = {
-                      hotel: itinerary.lumpSumComponents?.hotel !== false,
-                      car: itinerary.lumpSumComponents?.car !== false,
-                      flight: itinerary.lumpSumComponents?.flight ?? Boolean(itinerary.flightRate && itinerary.flightRate > 0),
-                    };
+                            return (
+                              <div
+                                key={card.tierKey}
+                                onClick={() => handleSwitchTier(card.starTier)}
+                                className={`cursor-pointer break-inside-avoid p-2.5 rounded-xl border transition ${
+                                  isSelected ? card.activeWrapClass : `bg-white border-slate-200 ${card.hoverBorderClass}`
+                                }`}
+                              >
+                                <div className="flex items-center justify-between mb-1.5 gap-1">
+                                  <span className={`font-black text-[11px] ${card.titleTextClass} flex items-center gap-1`}>
+                                    <Star className={`w-3 h-3 ${card.starIconClass}`} />
+                                    {card.label}
+                                  </span>
+                                  <span
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleSwitchTier(card.starTier);
+                                    }}
+                                    className={`cursor-pointer text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                                      isSelected ? card.activeBadgeClass : 'bg-slate-100 text-slate-600'
+                                    }`}
+                                  >
+                                    {isSelected ? 'Selected' : 'Select'}
+                                  </span>
+                                </div>
 
-                    return (
-                      <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5 text-[11px]">
-                        <span className="font-bold text-slate-800 uppercase tracking-wider text-[10px] block">
-                          Itemized Pricing Component Breakdown
-                        </span>
-                        {comps.car && (
-                          <div className="flex items-center justify-between py-1 border-b border-slate-100">
-                            <span className="text-slate-600 flex items-center gap-1.5">
-                              <Car className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                              <span><strong>Transport & Logistics Rate:</strong> Private Chauffeur, Fuel, Tolls, Intercity Transfers & Sightseeing</span>
-                            </span>
-                            <span className="font-bold text-slate-900 whitespace-nowrap ml-2">
-                              {itinerary.currencySymbol}{(itinerary.transportRate || 0).toLocaleString('en-IN')}
+                                <div className="text-sm font-black text-slate-900">
+                                  {currSym}{tCost.toLocaleString('en-IN')}
+                                </div>
+
+                                {itinerary.itemizedPriceSplit && (
+                                  <div className="text-[9px] text-slate-500 mt-1.5 border-t border-slate-100 pt-1 space-y-0.5">
+                                    <div>Transport: {currSym}{trans.toLocaleString('en-IN')}</div>
+                                    <div>Hotels: {currSym}{accom.toLocaleString('en-IN')}</div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )
+                    )}
+
+                    {/* Itemized Line-by-Line Rate Split */}
+                    {itinerary.itemizedPriceSplit && (() => {
+                      const comps = {
+                        hotel: itinerary.lumpSumComponents?.hotel !== false,
+                        car: itinerary.lumpSumComponents?.car !== false,
+                        flight: itinerary.lumpSumComponents?.flight ?? Boolean(itinerary.flightRate && itinerary.flightRate > 0),
+                      };
+
+                      return (
+                        <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5 text-[11px] break-inside-avoid">
+                          <span className="font-bold text-slate-800 uppercase tracking-wider text-[10px] block">
+                            Itemized Pricing Component Breakdown
+                          </span>
+                          {comps.car && (
+                            <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                              <span className="text-slate-600 flex items-center gap-1.5">
+                                <Car className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                                <span><strong>Transport & Logistics Rate:</strong> Private Chauffeur, Fuel, Tolls, Intercity Transfers & Sightseeing</span>
+                              </span>
+                              <span className="font-bold text-slate-900 whitespace-nowrap ml-2">
+                                {currSym}{(itinerary.transportRate || 0).toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                          )}
+                          {comps.hotel && (
+                            <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                              <span className="text-slate-600 flex items-center gap-1.5">
+                                <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                <span><strong>Accommodation Rate:</strong> Hotel Stays & Confirmed Meal Plan</span>
+                              </span>
+                              <span className="font-bold text-slate-900 whitespace-nowrap ml-2">
+                                {currSym}{(itinerary.accommodationRate || 0).toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                          )}
+                          {comps.flight && (itinerary.flightRate !== undefined && itinerary.flightRate > 0) && (
+                            <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                              <span className="text-slate-600 flex items-center gap-1.5">
+                                <Plane className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                <span><strong>Flight & Airfare Rate:</strong> Confirmed Air Tickets & Airline Logistics</span>
+                              </span>
+                              <span className="font-bold text-slate-900 whitespace-nowrap ml-2">
+                                {currSym}{(itinerary.flightRate || 0).toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between pt-1 font-semibold text-slate-900">
+                            <span>Total Package Commercial Value:</span>
+                            <span className="font-black text-slate-950">
+                              {currSym}{itinerary.totalCost.toLocaleString('en-IN')}
                             </span>
                           </div>
-                        )}
-                        {comps.hotel && (
-                          <div className="flex items-center justify-between py-1 border-b border-slate-100">
-                            <span className="text-slate-600 flex items-center gap-1.5">
-                              <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                              <span><strong>Accommodation Rate:</strong> Hotel Stays & Confirmed Meal Plan</span>
-                            </span>
-                            <span className="font-bold text-slate-900 whitespace-nowrap ml-2">
-                              {itinerary.currencySymbol}{(itinerary.accommodationRate || 0).toLocaleString('en-IN')}
-                            </span>
-                          </div>
-                        )}
-                        {comps.flight && (itinerary.flightRate !== undefined && itinerary.flightRate > 0) && (
-                          <div className="flex items-center justify-between py-1 border-b border-slate-100">
-                            <span className="text-slate-600 flex items-center gap-1.5">
-                              <Plane className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                              <span><strong>Flight & Airfare Rate:</strong> Confirmed Air Tickets & Airline Logistics</span>
-                            </span>
-                            <span className="font-bold text-slate-900 whitespace-nowrap ml-2">
-                              {itinerary.currencySymbol}{(itinerary.flightRate || 0).toLocaleString('en-IN')}
-                            </span>
-                          </div>
-                        )}
-                        <div className="flex items-center justify-between pt-1 font-semibold text-slate-900">
-                          <span>Total Package Commercial Value:</span>
-                          <span className="font-black text-slate-950">
-                            {itinerary.currencySymbol}{itinerary.totalCost.toLocaleString('en-IN')}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Shared Financial Ledger (Hidden when multi-option cards already show per-option totals) */}
+                    {!hasMultiCategoryOptions && (
+                      <div className="grid grid-cols-3 gap-2 text-[11px] break-inside-avoid">
+                        <div className="p-2 bg-white rounded-lg border border-slate-200">
+                          <span className="text-slate-400 block text-[10px]">Total Package</span>
+                          <span className="font-bold text-slate-900">
+                            {currSym}{itinerary.totalCost.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <div className="p-2 bg-white rounded-lg border border-slate-200">
+                          <span className="text-slate-400 block text-[10px]">Advance Deposit</span>
+                          <span className="font-bold text-emerald-700">
+                            {currSym}{itinerary.advancePaid.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <div className="p-2 bg-white rounded-lg border border-amber-200 bg-amber-50/40">
+                          <span className="text-amber-800 block text-[10px] font-semibold">Balance Due</span>
+                          <span className="font-bold text-amber-950">
+                            {currSym}{itinerary.pendingAmount.toLocaleString('en-IN')}
                           </span>
                         </div>
                       </div>
-                    );
-                  })()}
-
-                  {/* Financial Ledger (Total, Advance, Balance) */}
-                  <div className="grid grid-cols-3 gap-2 text-[11px]">
-                    <div className="p-2 bg-white rounded-lg border border-slate-200">
-                      <span className="text-slate-400 block text-[10px]">Total Package</span>
-                      <span className="font-bold text-slate-900">
-                        {itinerary.currencySymbol}{itinerary.totalCost.toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                    <div className="p-2 bg-white rounded-lg border border-slate-200">
-                      <span className="text-slate-400 block text-[10px]">Advance Deposit</span>
-                      <span className="font-bold text-emerald-700">
-                        {itinerary.currencySymbol}{itinerary.advancePaid.toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                    <div className="p-2 bg-white rounded-lg border border-amber-200 bg-amber-50/40">
-                      <span className="text-amber-800 block text-[10px] font-semibold">Balance Due</span>
-                      <span className="font-bold text-amber-950">
-                        {itinerary.currencySymbol}{itinerary.pendingAmount.toLocaleString('en-IN')}
-                      </span>
-                    </div>
+                    )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Inclusions & Exclusions Grid */}
               <div className="grid grid-cols-2 gap-4 text-xs">
@@ -2832,3 +2903,5 @@ export default function ItineraryPreview({
     </div>
   );
 }
+
+export default React.memo(ItineraryPreview);

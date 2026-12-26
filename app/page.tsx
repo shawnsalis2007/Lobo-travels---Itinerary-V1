@@ -1,31 +1,41 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { Shield, Lock, RefreshCw } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import Dashboard from '@/components/Dashboard';
-import ItineraryBuilder from '@/components/ItineraryBuilder';
-import ItineraryPreview from '@/components/ItineraryPreview';
-import TravelVoucherView from '@/components/TravelVoucherView';
-import HotelsManager from '@/components/HotelsManager';
-import DestinationsManager from '@/components/DestinationsManager';
-import SettingsManager from '@/components/SettingsManager';
-import FleetManager from '@/components/FleetManager';
-import DriversManager from '@/components/DriversManager';
-import ReportsDashboard from '@/components/ReportsDashboard';
-import RemindersScheduling from '@/components/RemindersScheduling';
-import DirectBookingsManager from '@/components/DirectBookingsManager';
-import BrandsManager from '@/components/BrandsManager';
-import UsersManager from '@/components/UsersManager';
 import LoginModal from '@/components/LoginModal';
 import LoadingIndicator from '@/components/LoadingIndicator';
 import { useLoading } from '@/context/LoadingContext';
 
-import {
-  Itinerary,
-  Hotel,
-  User,
-  Brand
+const TabLoadingFallback = () => (
+  <div className="bg-white rounded-2xl border border-slate-200 p-8 shadow-sm animate-pulse space-y-4">
+    <div className="h-6 w-1/3 bg-slate-200 rounded" />
+    <div className="h-32 bg-slate-100 rounded-xl" />
+    <div className="h-32 bg-slate-100 rounded-xl" />
+  </div>
+);
+
+const ItineraryBuilder = dynamic(() => import('@/components/ItineraryBuilder'), { loading: TabLoadingFallback });
+const ItineraryPreview = dynamic(() => import('@/components/ItineraryPreview'), { loading: TabLoadingFallback });
+const TravelVoucherView = dynamic(() => import('@/components/TravelVoucherView'), { loading: TabLoadingFallback });
+const HotelsManager = dynamic(() => import('@/components/HotelsManager'), { loading: TabLoadingFallback });
+const DestinationsManager = dynamic(() => import('@/components/DestinationsManager'), { loading: TabLoadingFallback });
+const SettingsManager = dynamic(() => import('@/components/SettingsManager'), { loading: TabLoadingFallback });
+const FleetManager = dynamic(() => import('@/components/FleetManager'), { loading: TabLoadingFallback });
+const DriversManager = dynamic(() => import('@/components/DriversManager'), { loading: TabLoadingFallback });
+const ReportsDashboard = dynamic(() => import('@/components/ReportsDashboard'), { loading: TabLoadingFallback });
+const RemindersScheduling = dynamic(() => import('@/components/RemindersScheduling'), { loading: TabLoadingFallback });
+const DirectBookingsManager = dynamic(() => import('@/components/DirectBookingsManager'), { loading: TabLoadingFallback });
+const BrandsManager = dynamic(() => import('@/components/BrandsManager'), { loading: TabLoadingFallback });
+const UsersManager = dynamic(() => import('@/components/UsersManager'), { loading: TabLoadingFallback });
+
+import { 
+  Itinerary, 
+  Hotel, 
+  User, 
+  Brand 
 } from '@/types';
 
 import {
@@ -68,6 +78,7 @@ import {
   saveSettingsAsync,
   resetAllToDefaults,
   getItineraryById,
+  getFullItineraryByIdAsync,
   useOperationalBookings,
   saveOperationalBooking,
   saveOperationalBookingAsync,
@@ -87,12 +98,13 @@ export default function Home() {
   const [viewingAsBrand, setViewingAsBrand] = useState<Brand | null>(null);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
+  const [isInitialSyncing, setIsInitialSyncing] = useState<boolean>(false);
 
   useEffect(() => {
     let isMounted = true;
 
-    // Check user session
-    fetch('/api/auth/me')
+    // Check user session and hydrate dashboard asynchronously without blocking the shell
+    fetch('/api/auth/me', { credentials: 'include' })
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (!isMounted) return;
@@ -102,8 +114,12 @@ export default function Home() {
           setIsViewingAs(!!data.isViewingAs);
           setViewingAsBrand(data.viewingAsBrand || null);
           setIsLoginModalOpen(false);
-          // Initial sync from persistent cloud database API routes
-          syncFromCloudDatabase().catch(() => {});
+          setIsInitialSyncing(true);
+          syncFromCloudDatabase({ force: false })
+            .catch(() => {})
+            .finally(() => {
+              if (isMounted) setIsInitialSyncing(false);
+            });
         } else {
           setCurrentUser(null);
           setIsLoginModalOpen(true);
@@ -142,10 +158,10 @@ export default function Home() {
     }
   }, [activeTab, currentUser]);
 
-  // Re-sync latest state from cloud PostgreSQL whenever user switches tabs
+  // Refresh lightweight list only when returning to dashboard/itineraries (respects cooldown & SWR catalog cache)
   useEffect(() => {
-    if (currentUser) {
-      syncFromCloudDatabase().catch(() => {});
+    if (currentUser && (activeTab === 'dashboard' || activeTab === 'itineraries')) {
+      syncFromCloudDatabase({ force: false, includeCatalogs: false }).catch(() => {});
     }
   }, [activeTab, currentUser]);
 
@@ -153,7 +169,10 @@ export default function Home() {
     setCurrentUser(user);
     setCurrentBrand(brand);
     setIsLoginModalOpen(false);
-    syncFromCloudDatabase().catch(() => {});
+    setIsInitialSyncing(true);
+    syncFromCloudDatabase({ force: true })
+      .catch(() => {})
+      .finally(() => setIsInitialSyncing(false));
   };
 
   const handleLogout = async () => {
@@ -330,20 +349,24 @@ export default function Home() {
     setActiveTab('builder');
   };
 
-  const handleViewItinerary = (id: string) => {
-    const item = getItineraryById(id);
-    if (item) {
-      setSelectedItinerary(item);
-      setActiveTab('preview');
-    }
+  const handleViewItinerary = async (id: string) => {
+    await withLoading(async () => {
+      const item = (await getFullItineraryByIdAsync(id)) || getItineraryById(id);
+      if (item) {
+        setSelectedItinerary(item);
+        setActiveTab('preview');
+      }
+    }, 'Loading Itinerary', 'Fetching full itinerary details...');
   };
 
-  const handleEditItinerary = (id: string) => {
-    const item = getItineraryById(id);
-    if (item) {
-      setSelectedItinerary(item);
-      setActiveTab('builder');
-    }
+  const handleEditItinerary = async (id: string) => {
+    await withLoading(async () => {
+      const item = (await getFullItineraryByIdAsync(id)) || getItineraryById(id);
+      if (item) {
+        setSelectedItinerary(item);
+        setActiveTab('builder');
+      }
+    }, 'Loading Itinerary Builder', 'Fetching full itinerary and photos...');
   };
 
   const handleDuplicate = async (id: string) => {
@@ -352,7 +375,7 @@ export default function Home() {
         const duplicated = await duplicateItineraryAsync(id);
         if (duplicated) {
           setSelectedItinerary(duplicated);
-          await syncFromCloudDatabase();
+          await syncFromCloudDatabase({ force: true, includeCatalogs: false });
           setActiveTab('preview');
         }
       } catch (err: any) {
@@ -372,7 +395,7 @@ export default function Home() {
         if (selectedItinerary?.id === id) {
           setSelectedItinerary(null);
         }
-        await syncFromCloudDatabase();
+        await syncFromCloudDatabase({ force: true, includeCatalogs: false });
       } catch (err: any) {
         alert(`Error deleting itinerary: ${err?.message || err}`);
       }
@@ -381,7 +404,8 @@ export default function Home() {
 
   const handleConfirmBooking = async (id: string) => {
     await withLoading(async () => {
-      const item = getItineraryById(id);
+      // Always hydrate the full record first so summary rows never overwrite full day/media data
+      const item = (await getFullItineraryByIdAsync(id)) || getItineraryById(id);
       if (item) {
         const updated = {
           ...item,
@@ -391,7 +415,7 @@ export default function Home() {
         const res = await saveItineraryAsync(updated);
         if (res.success && res.itinerary) {
           setSelectedItinerary(res.itinerary);
-          await syncFromCloudDatabase();
+          await syncFromCloudDatabase({ force: true, includeCatalogs: false });
         } else {
           alert(res.error || 'Failed to confirm booking in cloud database.');
         }
@@ -399,12 +423,14 @@ export default function Home() {
     }, 'Confirming Booking', 'Updating status in cloud database...');
   };
 
-  const handleGenerateVoucher = (id: string) => {
-    const item = getItineraryById(id);
-    if (item) {
-      setSelectedItinerary(item);
-      setActiveTab('voucher');
-    }
+  const handleGenerateVoucher = async (id: string) => {
+    await withLoading(async () => {
+      const item = (await getFullItineraryByIdAsync(id)) || getItineraryById(id);
+      if (item) {
+        setSelectedItinerary(item);
+        setActiveTab('voucher');
+      }
+    }, 'Generating Voucher', 'Fetching full itinerary details...');
   };
 
   const handleSaveDraft = async (itn: Itinerary) => {
@@ -480,16 +506,39 @@ export default function Home() {
   const effectiveBrand = viewingAsBrand || currentBrand;
   const brandName = effectiveBrand?.name || settings?.companyName || "LOBO'S TRAVEL WIZARD";
 
-  // 1. Loading screen while checking authentication session
+  // 1. Non-blocking app-shell skeleton while checking authentication session
   if (isAuthChecking) {
     return (
-      <div className="min-h-screen bg-[#151521] flex items-center justify-center p-4">
-        <LoadingIndicator
-          size="lg"
-          variant="dark"
-          message="Verifying Session Credentials"
-          subtext="Connecting to Lobo's Travel Wizard Tour Operations Portal..."
-        />
+      <div className="min-h-screen bg-[#f8fafc] flex flex-col">
+        <header className="h-16 bg-[#151521] border-b border-[#26214F] px-4 sm:px-6 lg:px-8 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-white/10 p-1 flex items-center justify-center border border-white/10">
+              <img src="/logo.png" alt="Lobo's Travel Wizard" className="h-full w-full object-contain" />
+            </div>
+            <div className="space-y-1.5">
+              <div className="h-3.5 w-36 rounded bg-white/15 animate-pulse" />
+              <div className="h-2.5 w-24 rounded bg-white/10 animate-pulse" />
+            </div>
+          </div>
+          <div className="h-8 w-32 rounded-lg bg-white/10 animate-pulse" />
+        </header>
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+          <div className="h-28 rounded-2xl bg-[#151521]/90 p-6 flex items-center justify-between animate-pulse">
+            <div className="space-y-2">
+              <div className="h-5 w-48 rounded bg-white/15" />
+              <div className="h-3.5 w-72 rounded bg-white/10" />
+            </div>
+            <div className="h-10 w-36 rounded-xl bg-amber-400/20" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="h-28 rounded-xl bg-white border border-slate-200 p-5 animate-pulse">
+                <div className="h-3 w-24 bg-slate-200 rounded mb-3" />
+                <div className="h-7 w-20 bg-slate-200 rounded" />
+              </div>
+            ))}
+          </div>
+        </main>
       </div>
     );
   }
@@ -562,6 +611,7 @@ export default function Home() {
             hotels={hotels}
             vehicles={vehicles}
             settings={settings}
+            isLoadingData={isInitialSyncing}
             onNewItinerary={handleNewItinerary}
             onViewItinerary={handleViewItinerary}
             onEditItinerary={handleEditItinerary}
@@ -582,6 +632,7 @@ export default function Home() {
             hotels={hotels}
             vehicles={vehicles}
             settings={settings}
+            isLoadingData={isInitialSyncing}
             onNewItinerary={handleNewItinerary}
             onViewItinerary={handleViewItinerary}
             onEditItinerary={handleEditItinerary}

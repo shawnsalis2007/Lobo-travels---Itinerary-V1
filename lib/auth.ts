@@ -8,6 +8,7 @@ import {
   getDbBrandById, 
   saveDbSession, 
   getDbSession, 
+  getDbAuthBundle,
   deleteDbSession, 
   recordDbFailedLogin, 
   resetDbFailedLogin,
@@ -77,8 +78,10 @@ export async function getAuthContext(req: Request | NextRequest): Promise<AuthCo
   const token = extractSessionToken(req);
   if (!token) return null;
 
-  const session = await getDbSession(token);
-  if (!session) return null;
+  const bundle = await getDbAuthBundle(token);
+  if (!bundle) return null;
+
+  const { session, user, brand } = bundle;
 
   // Check expiration
   if (session.expiresAt && new Date(session.expiresAt).getTime() < Date.now()) {
@@ -86,7 +89,6 @@ export async function getAuthContext(req: Request | NextRequest): Promise<AuthCo
     return null;
   }
 
-  const user = await getDbUserById(session.userId);
   if (!user || !user.isActive) return null;
 
   // Check account lockout
@@ -94,7 +96,6 @@ export async function getAuthContext(req: Request | NextRequest): Promise<AuthCo
     return null;
   }
 
-  const brand = await getDbBrandById(user.brandId);
   if (!brand || (brand.status === 'suspended' && user.role !== 'super_admin')) {
     return null;
   }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { 
   getDbItineraries, 
+  getDbItinerariesSummary,
   saveDbItinerary, 
   deleteDbItinerary, 
   getActiveDbProvider,
@@ -23,9 +24,15 @@ export async function GET(req: NextRequest) {
   try {
     await ensurePostgresTables();
     const { searchParams } = new URL(req.url);
-    const search = searchParams.get('search')?.toLowerCase();
+    const search = searchParams.get('search') || '';
+    const status = searchParams.get('status') || 'all';
     const includeDeleted = searchParams.get('includeDeleted') === 'true';
     const reqBrandId = searchParams.get('brandId');
+    const summaryMode = searchParams.get('summary') !== 'false' && searchParams.get('all') !== 'true';
+    const limitParam = parseInt(searchParams.get('limit') || '40', 10);
+    const offsetParam = parseInt(searchParams.get('offset') || '0', 10);
+    const limit = Number.isFinite(limitParam) && limitParam > 0 ? limitParam : 40;
+    const offset = Number.isFinite(offsetParam) && offsetParam >= 0 ? offsetParam : 0;
     const dbInfo = getActiveDbProvider();
 
     // Authenticate context if available
@@ -42,22 +49,49 @@ export async function GET(req: NextRequest) {
       targetBrandId = reqBrandId;
     }
 
+    if (summaryMode && !includeDeleted) {
+      const summaryResult = await getDbItinerariesSummary({
+        brandId: targetBrandId,
+        includeDeleted: false,
+        search,
+        status,
+        limit,
+        offset,
+      });
+
+      return NextResponse.json({
+        success: true,
+        summary: true,
+        itineraries: summaryResult.itineraries,
+        count: summaryResult.itineraries.length,
+        totalFilteredCount: summaryResult.totalFilteredCount,
+        hasMore: summaryResult.hasMore,
+        stats: summaryResult.stats,
+        provider: dbInfo.label,
+        isCloud: dbInfo.isCloud
+      }, { headers: NO_CACHE_HEADERS });
+    }
+
     const itineraries = await getDbItineraries(targetBrandId, includeDeleted);
 
     let result = itineraries;
     if (search) {
+      const lowerSearch = search.toLowerCase();
       result = itineraries.filter(i => 
-        (i.tourName || '').toLowerCase().includes(search) ||
-        (i.clientName || '').toLowerCase().includes(search) ||
-        (i.referenceNumber || '').toLowerCase().includes(search) ||
-        (i.id || '').toLowerCase().includes(search)
+        (i.tourName || '').toLowerCase().includes(lowerSearch) ||
+        (i.clientName || '').toLowerCase().includes(lowerSearch) ||
+        (i.referenceNumber || '').toLowerCase().includes(lowerSearch) ||
+        (i.id || '').toLowerCase().includes(lowerSearch)
       );
     }
 
     return NextResponse.json({
       success: true,
+      summary: false,
       itineraries: result,
       count: result.length,
+      totalFilteredCount: result.length,
+      hasMore: false,
       provider: dbInfo.label,
       isCloud: dbInfo.isCloud
     }, { headers: NO_CACHE_HEADERS });

@@ -332,6 +332,10 @@ let hasPerformedPreMigrationBackup = false;
 export async function backupDatabasePreMigration(): Promise<void> {
   if (hasPerformedPreMigrationBackup) return;
   try {
+    if (fs.existsSync(PRE_MIGRATION_BACKUP_FILE)) {
+      hasPerformedPreMigrationBackup = true;
+      return;
+    }
     const { provider } = getActiveDbProvider();
     if (!fs.existsSync(LOCAL_DATA_DIR)) {
       fs.mkdirSync(LOCAL_DATA_DIR, { recursive: true });
@@ -390,13 +394,26 @@ export async function seedNeonDatabase(force: boolean = false) {
 }
 
 // ── NEON POSTGRES IMPLEMENTATION ──────────────────────────────────────────────
-let isPostgresInitialized = false;
+const globalForNeon = globalThis as typeof globalThis & {
+  __loboNeonSql?: any;
+  __loboNeonUrl?: string;
+  __loboPgInitialized?: boolean;
+  __loboPgInitPromise?: Promise<void> | null;
+};
+
+let isPostgresInitialized = Boolean(globalForNeon.__loboPgInitialized);
 
 async function getPostgresClient() {
   const connectionString = process.env.POSTGRES_URL || process.env.DATABASE_URL || process.env.POSTGRES_PRISMA_URL;
   if (!connectionString) return null;
+  if (globalForNeon.__loboNeonSql && globalForNeon.__loboNeonUrl === connectionString) {
+    return globalForNeon.__loboNeonSql;
+  }
   const { neon } = await import('@neondatabase/serverless');
-  return neon(connectionString);
+  const client = neon(connectionString);
+  globalForNeon.__loboNeonSql = client;
+  globalForNeon.__loboNeonUrl = connectionString;
+  return client;
 }
 
 /**
@@ -508,7 +525,15 @@ export async function executeMultiStatementSql(sql: any, sqlScript: string): Pro
  * fleet, drivers, bookings, activity logs, and soft delete.
  */
 export async function ensurePostgresTables(forceSeed: boolean = false) {
-  if (isPostgresInitialized && !forceSeed) return;
+  if ((isPostgresInitialized || globalForNeon.__loboPgInitialized) && !forceSeed) {
+    isPostgresInitialized = true;
+    return;
+  }
+  if (globalForNeon.__loboPgInitPromise && !forceSeed) {
+    return globalForNeon.__loboPgInitPromise;
+  }
+
+  const runInit = async () => {
   const sql = await getPostgresClient();
   if (!sql) return;
 
@@ -580,6 +605,8 @@ export async function ensurePostgresTables(forceSeed: boolean = false) {
       );
     `;
     await sql`CREATE INDEX IF NOT EXISTS idx_users_brand_email ON users(brand_id, email);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users(lower(email));`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_users_id_active ON users(id, is_active);`;
 
     // 3. Sessions Table
     await sql`
@@ -737,6 +764,9 @@ export async function ensurePostgresTables(forceSeed: boolean = false) {
     await sql`CREATE INDEX IF NOT EXISTS idx_itineraries_brand ON itineraries(brand_id);`;
     await sql`CREATE INDEX IF NOT EXISTS idx_itineraries_seq ON itineraries(sequence_number DESC);`;
     await sql`CREATE INDEX IF NOT EXISTS idx_itineraries_deleted ON itineraries(is_deleted);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_itineraries_updated_at ON itineraries(updated_at DESC);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_itineraries_created_at ON itineraries(created_at DESC);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_itineraries_brand_active ON itineraries(brand_id, is_deleted, sequence_number DESC, updated_at DESC);`;
 
     // Flag the 5 critical itineraries as protected in DB
     await sql`
@@ -1201,11 +1231,18 @@ export async function ensurePostgresTables(forceSeed: boolean = false) {
     await sql`DELETE FROM destinations WHERE lower(id) = 'kempty-falls' OR lower(name) = 'kempty falls'`;
 
     isPostgresInitialized = true;
+    globalForNeon.__loboPgInitialized = true;
     console.log('[Neon Postgres] Schema verification, multi-brand tables, and seeds ready.');
   } catch (err) {
     console.error('[Neon Postgres] Initialization error:', err);
     throw err;
   }
+  };
+
+  globalForNeon.__loboPgInitPromise = runInit().finally(() => {
+    globalForNeon.__loboPgInitPromise = null;
+  });
+  return globalForNeon.__loboPgInitPromise;
 }
 
 // ── ATOMIC REFERENCE NUMBER GENERATOR ─────────────────────────────────────────
@@ -1831,6 +1868,100 @@ export async function getDbSession(token: string): Promise<StoredSession | null>
 
   const local = readLocalStore();
   return local.sessions?.find(s => s.id === token) || null;
+}
+
+export async function getDbAuthBundle(token: string): Promise<{
+  session: StoredSession;
+  user: User;
+  brand: Brand;
+} | null> {
+  if (!token) return null;
+  const { provider } = getActiveDbProvider();
+
+  if (provider === 'postgres') {
+    try {
+      await ensurePostgresTables();
+      const sql = await getPostgresClient();
+      if (sql) {
+        const rows = await sql`
+          SELECT
+            s.id AS s_id, s.user_id AS s_user_id, s.brand_id AS s_brand_id, s.expires_at AS s_expires_at, s.created_at AS s_created_at,
+            u.id AS u_id, u.brand_id AS u_brand_id, u.email AS u_email, u.password_hash AS u_password_hash,
+            u.full_name AS u_full_name, u.role AS u_role, u.permissions AS u_permissions,
+            u.failed_login_attempts AS u_failed_login_attempts, u.locked_until AS u_locked_until,
+            u.must_change_password AS u_must_change_password, u.is_active AS u_is_active,
+            u.created_at AS u_created_at, u.updated_at AS u_updated_at,
+            b.id AS b_id, b.name AS b_name, b.slug AS b_slug, b.code AS b_code, b.logo_url AS b_logo_url,
+            b.brand_color_primary AS b_primary, b.brand_color_secondary AS b_secondary, b.brand_color_accent AS b_accent,
+            b.brochure_colors AS b_brochure_colors, b.contact_info AS b_contact_info,
+            b.reference_prefix AS b_ref_prefix, b.max_users AS b_max_users, b.status AS b_status,
+            b.data AS b_data, b.created_at AS b_created_at, b.updated_at AS b_updated_at
+          FROM sessions s
+          JOIN users u ON u.id = s.user_id
+          JOIN brands b ON b.id = u.brand_id
+          WHERE s.id = ${token}
+          LIMIT 1
+        `;
+        if (rows.length > 0) {
+          const r = rows[0];
+          const session: StoredSession = {
+            id: r.s_id,
+            userId: r.s_user_id,
+            brandId: r.s_brand_id,
+            expiresAt: new Date(r.s_expires_at).toISOString(),
+            createdAt: new Date(r.s_created_at).toISOString()
+          };
+          const user: User = {
+            id: r.u_id,
+            brandId: r.u_brand_id,
+            email: r.u_email,
+            passwordHash: r.u_password_hash,
+            fullName: r.u_full_name || (r.u_email ? r.u_email.split('@')[0] : 'User'),
+            role: r.u_role,
+            permissions: typeof r.u_permissions === 'string' ? JSON.parse(r.u_permissions) : (r.u_permissions || {}),
+            failedLoginAttempts: r.u_failed_login_attempts || 0,
+            lockedUntil: r.u_locked_until ? new Date(r.u_locked_until).toISOString() : undefined,
+            mustChangePassword: r.u_must_change_password || false,
+            isActive: r.u_is_active !== false,
+            createdAt: r.u_created_at ? new Date(r.u_created_at).toISOString() : new Date().toISOString(),
+            updatedAt: r.u_updated_at ? new Date(r.u_updated_at).toISOString() : new Date().toISOString()
+          };
+          const rawBrandData = typeof r.b_data === 'string' ? JSON.parse(r.b_data) : (r.b_data || {});
+          const brand: Brand = {
+            ...DEFAULT_BRAND,
+            ...rawBrandData,
+            id: r.b_id,
+            name: r.b_name,
+            slug: r.b_slug,
+            code: r.b_code,
+            logoUrl: r.b_logo_url || rawBrandData.logoUrl,
+            brandColorPrimary: r.b_primary || rawBrandData.brandColorPrimary,
+            brandColorSecondary: r.b_secondary || rawBrandData.brandColorSecondary,
+            brandColorAccent: r.b_accent || rawBrandData.brandColorAccent,
+            brochureColors: typeof r.b_brochure_colors === 'string' ? JSON.parse(r.b_brochure_colors) : (r.b_brochure_colors || rawBrandData.brochureColors),
+            contactInfo: typeof r.b_contact_info === 'string' ? JSON.parse(r.b_contact_info) : (r.b_contact_info || rawBrandData.contactInfo),
+            referencePrefix: r.b_ref_prefix || rawBrandData.referencePrefix || 'LT-2026-',
+            maxUsers: r.b_max_users || rawBrandData.maxUsers || 10,
+            status: r.b_status || rawBrandData.status || 'active',
+            createdAt: r.b_created_at ? new Date(r.b_created_at).toISOString() : rawBrandData.createdAt,
+            updatedAt: r.b_updated_at ? new Date(r.b_updated_at).toISOString() : rawBrandData.updatedAt
+          };
+          return { session, user, brand };
+        }
+        return null;
+      }
+    } catch (err) {
+      console.error('[Neon Postgres] getDbAuthBundle error:', err);
+    }
+  }
+
+  const session = await getDbSession(token);
+  if (!session) return null;
+  const user = await getDbUserById(session.userId);
+  if (!user) return null;
+  const brand = await getDbBrandById(user.brandId);
+  if (!brand) return null;
+  return { session, user, brand };
 }
 
 export async function deleteDbSession(token: string): Promise<void> {
@@ -2512,6 +2643,227 @@ export async function getDbItineraries(brandId?: string, includeDeleted: boolean
     list = list.filter(i => !i.isDeleted);
   }
   return list.sort((a, b) => (b.sequenceNumber || 0) - (a.sequenceNumber || 0));
+}
+
+export interface ItineraryPortfolioStats {
+  totalCount: number;
+  draftCount: number;
+  sentOrGenCount: number;
+  confirmedCount: number;
+  cancelledCount: number;
+  totalTourValue: number;
+}
+
+export interface ItinerariesSummaryOptions {
+  brandId?: string;
+  includeDeleted?: boolean;
+  search?: string;
+  status?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ItinerariesSummaryResult {
+  itineraries: Itinerary[];
+  totalFilteredCount: number;
+  hasMore: boolean;
+  stats: ItineraryPortfolioStats;
+}
+
+function stripItineraryToSummary(item: Itinerary): Itinerary {
+  const daysCount = item.daysCount || (Array.isArray(item.days) ? item.days.length : 0);
+  const {
+    days: _days,
+    coverImage: _coverImage,
+    flightBookings: _flightBookings,
+    pricingTiers: _pricingTiers,
+    inclusions: _inclusions,
+    exclusions: _exclusions,
+    specialNotes: _specialNotes,
+    ...rest
+  } = item as Itinerary & Record<string, any>;
+  return {
+    ...rest,
+    daysCount,
+    days: [],
+    inclusions: [],
+    exclusions: [],
+    specialNotes: '',
+    coverImage: '',
+  } as Itinerary;
+}
+
+export async function getDbItinerariesSummary(options: ItinerariesSummaryOptions = {}): Promise<ItinerariesSummaryResult> {
+  const {
+    brandId,
+    includeDeleted = false,
+    search = '',
+    status = 'all',
+    limit = 40,
+    offset = 0,
+  } = options;
+
+  const cleanSearch = search.trim();
+  const searchPattern = cleanSearch ? `%${cleanSearch}%` : '';
+  const cleanStatus = (status || 'all').toLowerCase().trim();
+  const safeLimit = Math.max(1, Math.min(200, limit));
+  const safeOffset = Math.max(0, offset);
+
+  const { provider } = getActiveDbProvider();
+
+  if (provider === 'postgres') {
+    try {
+      await ensurePostgresTables();
+      const sql = await getPostgresClient();
+      if (sql) {
+        const hasStatusFilter = cleanStatus !== '' && cleanStatus !== 'all';
+        const isSentOrGen = cleanStatus === 'generated' || cleanStatus === 'sent';
+
+        const [rows, countRows, statsRows] = await Promise.all([
+          sql`
+            SELECT
+              (data - 'days' - 'coverImage' - 'flightBookings' - 'pricingTiers' - 'inclusions' - 'exclusions' - 'specialNotes') AS data,
+              COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(data->'days') = 'array' THEN data->'days' ELSE '[]'::jsonb END), 0)::int AS days_len
+            FROM itineraries
+            WHERE (${brandId || null}::text IS NULL OR brand_id = ${brandId || ''})
+              AND (${includeDeleted}::boolean = true OR is_deleted = false)
+              AND (${cleanSearch === ''}::boolean = true OR (
+                reference_number ILIKE ${searchPattern}
+                OR tour_name ILIKE ${searchPattern}
+                OR COALESCE(client_name, '') ILIKE ${searchPattern}
+                OR COALESCE(data->>'clientPhone', '') ILIKE ${searchPattern}
+                OR id ILIKE ${searchPattern}
+              ))
+              AND (${!hasStatusFilter}::boolean = true OR (
+                CASE
+                  WHEN ${isSentOrGen}::boolean = true THEN LOWER(COALESCE(data->>'status', '')) IN ('generated', 'sent')
+                  ELSE LOWER(COALESCE(data->>'status', '')) = ${cleanStatus}
+                END
+              ))
+            ORDER BY sequence_number DESC, updated_at DESC
+            LIMIT ${safeLimit}
+            OFFSET ${safeOffset}
+          `,
+          sql`
+            SELECT count(*)::int AS cnt
+            FROM itineraries
+            WHERE (${brandId || null}::text IS NULL OR brand_id = ${brandId || ''})
+              AND (${includeDeleted}::boolean = true OR is_deleted = false)
+              AND (${cleanSearch === ''}::boolean = true OR (
+                reference_number ILIKE ${searchPattern}
+                OR tour_name ILIKE ${searchPattern}
+                OR COALESCE(client_name, '') ILIKE ${searchPattern}
+                OR COALESCE(data->>'clientPhone', '') ILIKE ${searchPattern}
+                OR id ILIKE ${searchPattern}
+              ))
+              AND (${!hasStatusFilter}::boolean = true OR (
+                CASE
+                  WHEN ${isSentOrGen}::boolean = true THEN LOWER(COALESCE(data->>'status', '')) IN ('generated', 'sent')
+                  ELSE LOWER(COALESCE(data->>'status', '')) = ${cleanStatus}
+                END
+              ))
+          `,
+          sql`
+            SELECT
+              count(*)::int AS total_count,
+              count(*) FILTER (WHERE LOWER(COALESCE(data->>'status', '')) = 'draft')::int AS draft_count,
+              count(*) FILTER (WHERE LOWER(COALESCE(data->>'status', '')) IN ('generated', 'sent'))::int AS sent_gen_count,
+              count(*) FILTER (WHERE LOWER(COALESCE(data->>'status', '')) = 'confirmed')::int AS confirmed_count,
+              count(*) FILTER (WHERE LOWER(COALESCE(data->>'status', '')) = 'cancelled')::int AS cancelled_count,
+              COALESCE(SUM(CASE WHEN LOWER(COALESCE(data->>'status', '')) <> 'cancelled' THEN COALESCE((data->>'totalCost')::numeric, total_cost, 0) ELSE 0 END), 0)::float8 AS total_value
+            FROM itineraries
+            WHERE (${brandId || null}::text IS NULL OR brand_id = ${brandId || ''})
+              AND is_deleted = false
+          `
+        ]);
+
+        const itineraries = (rows || [])
+          .map((r: any) => {
+            try {
+              const obj = typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+              if (!obj || typeof obj !== 'object') return null;
+              const daysCount = Math.max(Number(obj.daysCount || 0), Number(r.days_len || 0));
+              return {
+                ...obj,
+                daysCount,
+                days: Array.isArray(obj.days) ? obj.days : [],
+                inclusions: Array.isArray(obj.inclusions) ? obj.inclusions : [],
+                exclusions: Array.isArray(obj.exclusions) ? obj.exclusions : [],
+                specialNotes: obj.specialNotes || '',
+                coverImage: obj.coverImage || '',
+              } as Itinerary;
+            } catch (_) {
+              return null;
+            }
+          })
+          .filter((item: Itinerary | null): item is Itinerary => Boolean(item && (item.id || item.referenceNumber || item.tourName)));
+
+        const totalFilteredCount = Number(countRows?.[0]?.cnt || itineraries.length);
+        const sRow = statsRows?.[0] || {};
+        const stats: ItineraryPortfolioStats = {
+          totalCount: Number(sRow.total_count || 0),
+          draftCount: Number(sRow.draft_count || 0),
+          sentOrGenCount: Number(sRow.sent_gen_count || 0),
+          confirmedCount: Number(sRow.confirmed_count || 0),
+          cancelledCount: Number(sRow.cancelled_count || 0),
+          totalTourValue: Number(sRow.total_value || 0),
+        };
+
+        return {
+          itineraries,
+          totalFilteredCount,
+          hasMore: safeOffset + itineraries.length < totalFilteredCount,
+          stats,
+        };
+      }
+    } catch (err) {
+      console.error('[Neon Postgres] getDbItinerariesSummary error:', err);
+    }
+  }
+
+  // Fallback: Local JSON Store
+  const local = readLocalStore();
+  let allList = (local.itineraries || INITIAL_ITINERARIES).slice();
+  if (brandId) {
+    allList = allList.filter(i => !i.brandId || i.brandId === brandId);
+  }
+  const activeAll = allList.filter(i => !i.isDeleted);
+  const stats: ItineraryPortfolioStats = {
+    totalCount: activeAll.length,
+    draftCount: activeAll.filter(i => (i.status || '').toLowerCase() === 'draft').length,
+    sentOrGenCount: activeAll.filter(i => ['generated', 'sent'].includes((i.status || '').toLowerCase())).length,
+    confirmedCount: activeAll.filter(i => (i.status || '').toLowerCase() === 'confirmed').length,
+    cancelledCount: activeAll.filter(i => (i.status || '').toLowerCase() === 'cancelled').length,
+    totalTourValue: activeAll.filter(i => (i.status || '').toLowerCase() !== 'cancelled').reduce((s, i) => s + (i.totalCost || 0), 0),
+  };
+
+  let list = includeDeleted ? allList : activeAll;
+  if (cleanSearch) {
+    const q = cleanSearch.toLowerCase();
+    list = list.filter(i =>
+      (i.tourName || '').toLowerCase().includes(q) ||
+      (i.clientName || '').toLowerCase().includes(q) ||
+      (i.referenceNumber || '').toLowerCase().includes(q) ||
+      (i.clientPhone || '').toLowerCase().includes(q) ||
+      (i.id || '').toLowerCase().includes(q)
+    );
+  }
+  if (cleanStatus && cleanStatus !== 'all') {
+    if (cleanStatus === 'generated' || cleanStatus === 'sent') {
+      list = list.filter(i => ['generated', 'sent'].includes((i.status || '').toLowerCase()));
+    } else {
+      list = list.filter(i => (i.status || '').toLowerCase() === cleanStatus);
+    }
+  }
+  list.sort((a, b) => (b.sequenceNumber || 0) - (a.sequenceNumber || 0));
+  const totalFilteredCount = list.length;
+  const page = list.slice(safeOffset, safeOffset + safeLimit).map(stripItineraryToSummary);
+  return {
+    itineraries: page,
+    totalFilteredCount,
+    hasMore: safeOffset + page.length < totalFilteredCount,
+    stats,
+  };
 }
 
 export async function getDbItineraryById(idOrRef: string): Promise<Itinerary | null> {

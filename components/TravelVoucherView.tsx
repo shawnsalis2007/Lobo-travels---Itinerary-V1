@@ -26,7 +26,6 @@ import {
   PlaneTakeoff,
   Clock
 } from 'lucide-react';
-import { exportElementToPdf } from '@/lib/pdf-export';
 import { getVoucherReferenceNumber, getOperationalBookingByVoucherNo } from '@/lib/storage';
 import { COMPREHENSIVE_ATTRACTIONS, COMPREHENSIVE_DESTINATIONS, getAttractionImage } from '@/lib/catalog-data';
 import { formatDateDMY, formatDayDate, getDayDateISO, resolveFlightDisplayDate } from '@/lib/utils';
@@ -74,7 +73,7 @@ interface TravelVoucherViewProps {
   onBack: () => void;
 }
 
-export default function TravelVoucherView({
+function TravelVoucherView({
   itinerary,
   settings,
   destinations = [],
@@ -326,6 +325,7 @@ export default function TravelVoucherView({
     try {
       const sanitizedTour = (itinerary.tourName || 'Tour').replace(/[^a-zA-Z0-9_-]/g, '-').replace(/-+/g, '-');
       const filename = `${voucherReference}_${sanitizedTour}_Travel-Voucher.pdf`;
+      const { exportElementToPdf } = await import('@/lib/pdf-export');
       await exportElementToPdf(voucherRef.current, filename);
     } catch (e) {
       console.error('Voucher PDF generation error', e);
@@ -1100,33 +1100,183 @@ export default function TravelVoucherView({
               )}
 
               {/* Payment & Financial Ledger Section */}
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs break-inside-avoid">
-                <h3 className="text-[11px] font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                  <IndianRupee className="w-3.5 h-3.5 text-emerald-600" />
-                  Voucher Payment Settlement Ledger
-                </h3>
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="p-2.5 bg-white rounded-lg border border-slate-200">
-                    <span className="text-slate-400 block text-[10px] mb-0.5">Total Package Value</span>
-                    <span className="font-black text-slate-900 text-xs">
-                      {itinerary.currencySymbol}{itinerary.totalCost.toLocaleString('en-IN')}
-                    </span>
+              {(() => {
+                const currSym = itinerary.currencySymbol || '₹';
+                const enabledTiers = itinerary.enabledHotelTiers || { star3: true, star4: true, star5: true };
+                const isCategoryWise = itinerary.hotelConfigMode === 'category_wise';
+
+                const tierMeta: Array<{
+                  tierKey: 'threeStar' | 'fourStar' | 'fiveStar';
+                  starTier: '3_star' | '4_star' | '5_star';
+                  label: string;
+                  enabled: boolean;
+                  fallbackCost: number;
+                  activeWrapClass: string;
+                  titleTextClass: string;
+                  activeBadgeClass: string;
+                }> = [
+                  {
+                    tierKey: 'threeStar',
+                    starTier: '3_star',
+                    label: '3★ Comfort',
+                    enabled: enabledTiers.star3 !== false,
+                    fallbackCost: Math.round(itinerary.totalCost * 0.85),
+                    activeWrapClass: 'bg-amber-50/80 border-amber-400 ring-1 ring-amber-400/50',
+                    titleTextClass: 'text-amber-900',
+                    activeBadgeClass: 'bg-amber-500 text-slate-950',
+                  },
+                  {
+                    tierKey: 'fourStar',
+                    starTier: '4_star',
+                    label: '4★ Deluxe',
+                    enabled: enabledTiers.star4 !== false,
+                    fallbackCost: itinerary.totalCost,
+                    activeWrapClass: 'bg-blue-50/80 border-blue-400 ring-1 ring-blue-400/50',
+                    titleTextClass: 'text-blue-900',
+                    activeBadgeClass: 'bg-blue-600 text-white',
+                  },
+                  {
+                    tierKey: 'fiveStar',
+                    starTier: '5_star',
+                    label: '5★ Luxury',
+                    enabled: enabledTiers.star5 !== false,
+                    fallbackCost: Math.round(itinerary.totalCost * 1.3),
+                    activeWrapClass: 'bg-purple-50/80 border-purple-400 ring-1 ring-purple-400/50',
+                    titleTextClass: 'text-purple-900',
+                    activeBadgeClass: 'bg-purple-600 text-white',
+                  },
+                ];
+
+                const getTierSlotInfo = (tierKey: 'threeStar' | 'fourStar' | 'fiveStar') => {
+                  const savedLabels = itinerary.pricingTiers?.[tierKey]?.optionLabels || [];
+                  const maxDayLen = itinerary.days.reduce((max, d) => {
+                    if (d.departureDetails?.enabled || d.excludeHotel) return max;
+                    return Math.max(max, d.categoryWiseHotels?.[tierKey]?.length || 0);
+                  }, 0);
+                  const count = Math.max(1, savedLabels.length, maxDayLen);
+                  const labels = Array.from({ length: count }, (_, i) => savedLabels[i]?.trim() || `Option ${i + 1}`);
+                  return { count, labels };
+                };
+
+                const enabledTierMeta = tierMeta.filter(t => t.enabled);
+                const hasMultiCategoryOptions = Boolean(
+                  itinerary.hotelTiersEnabled &&
+                  isCategoryWise &&
+                  enabledTierMeta.some(t => getTierSlotInfo(t.tierKey).count > 1)
+                );
+
+                const optionCards = hasMultiCategoryOptions
+                  ? enabledTierMeta.flatMap(t => {
+                      const tierPricing = itinerary.pricingTiers?.[t.tierKey];
+                      const tCost = tierPricing?.totalCost || t.fallbackCost;
+                      const slotInfo = getTierSlotInfo(t.tierKey);
+                      const activeOptIdx = tierPricing?.activeOptionIndex ?? 0;
+                      const isTierSelected = itinerary.selectedHotelTier === t.starTier;
+
+                      return slotInfo.labels.map((optLbl, optIdx) => {
+                        const optPrice = tierPricing?.optionPrices?.[`opt-${optIdx}`] ?? (optIdx === 0 ? tCost : 0);
+                        const advanceVal = Number(itinerary.advancePaid || 0);
+                        const balanceVal = Math.max(0, optPrice - advanceVal);
+                        const isOptSelected = isTierSelected && activeOptIdx === optIdx;
+
+                        return {
+                          key: `${t.tierKey}-opt-${optIdx}`,
+                          tier: t,
+                          optIdx,
+                          optLbl,
+                          optPrice,
+                          advanceVal,
+                          balanceVal,
+                          isOptSelected,
+                        };
+                      });
+                    })
+                  : [];
+
+                const optionGridClass = optionCards.length === 1 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2';
+
+                return (
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <h3 className="text-[11px] font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                        <IndianRupee className="w-3.5 h-3.5 text-emerald-600" />
+                        Voucher Payment Settlement Ledger
+                      </h3>
+                      <span className="text-[10px] text-slate-500 font-semibold">
+                        Status: {itinerary.paymentStatus}
+                      </span>
+                    </div>
+
+                    {hasMultiCategoryOptions ? (
+                      <div className={`grid ${optionGridClass} gap-2.5`}>
+                        {optionCards.map(item => (
+                          <div
+                            key={item.key}
+                            style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+                            className={`break-inside-avoid min-w-0 w-full box-border p-3 rounded-xl border space-y-2 ${
+                              item.isOptSelected ? item.tier.activeWrapClass : 'bg-white border-slate-200'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className={`font-black text-[11px] leading-snug break-words ${item.tier.titleTextClass}`}>
+                                {item.tier.label} — OPT {item.optIdx + 1}: {item.optLbl}
+                              </span>
+                              {item.isOptSelected && (
+                                <span className={`shrink-0 text-[9px] font-bold px-2 py-0.5 rounded uppercase tracking-wide ${item.tier.activeBadgeClass}`}>
+                                  Selected
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-1 gap-1.5 text-[11px]">
+                              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/95 border border-slate-200">
+                                <span className="text-slate-500 font-medium text-[10px]">Total Tour Package</span>
+                                <span className="font-black text-slate-950 whitespace-nowrap">
+                                  {currSym}{item.optPrice.toLocaleString('en-IN')}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/95 border border-slate-200">
+                                <span className="text-slate-500 font-medium text-[10px]">Advance Deposit</span>
+                                <span className="font-bold text-emerald-700 whitespace-nowrap">
+                                  {currSym}{item.advanceVal.toLocaleString('en-IN')}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50/70 border border-amber-200">
+                                <span className="text-amber-800 font-semibold text-[10px]">Balance Due</span>
+                                <span className="font-black text-amber-950 whitespace-nowrap">
+                                  {currSym}{item.balanceVal.toLocaleString('en-IN')}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-3 break-inside-avoid">
+                        <div className="p-2.5 bg-white rounded-lg border border-slate-200">
+                          <span className="text-slate-400 block text-[10px] mb-0.5">Total Package Value</span>
+                          <span className="font-black text-slate-900 text-xs">
+                            {currSym}{itinerary.totalCost.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <div className="p-2.5 bg-white rounded-lg border border-slate-200">
+                          <span className="text-slate-400 block text-[10px] mb-0.5">Advance Received</span>
+                          <span className="font-black text-emerald-700 text-xs">
+                            {currSym}{itinerary.advancePaid.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <div className="p-2.5 bg-white rounded-lg border border-amber-200 bg-amber-50/50">
+                          <span className="text-amber-800 block text-[10px] mb-0.5 font-semibold">Pending Amount Due</span>
+                          <span className="font-black text-amber-950 text-xs">
+                            {currSym}{itinerary.pendingAmount.toLocaleString('en-IN')}
+                          </span>
+                          <span className="text-[9px] text-slate-500 block">Status: {itinerary.paymentStatus}</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <div className="p-2.5 bg-white rounded-lg border border-slate-200">
-                    <span className="text-slate-400 block text-[10px] mb-0.5">Advance Received</span>
-                    <span className="font-black text-emerald-700 text-xs">
-                      {itinerary.currencySymbol}{itinerary.advancePaid.toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                  <div className="p-2.5 bg-white rounded-lg border border-amber-200 bg-amber-50/50">
-                    <span className="text-amber-800 block text-[10px] mb-0.5 font-semibold">Pending Amount Due</span>
-                    <span className="font-black text-amber-950 text-xs">
-                      {itinerary.currencySymbol}{itinerary.pendingAmount.toLocaleString('en-IN')}
-                    </span>
-                    <span className="text-[9px] text-slate-500 block">Status: {itinerary.paymentStatus}</span>
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
 
               {/* Inclusions & Exclusions */}
               <div className="grid grid-cols-2 gap-3 text-xs break-inside-avoid">
@@ -1246,3 +1396,5 @@ export default function TravelVoucherView({
     </div>
   );
 }
+
+export default React.memo(TravelVoucherView);
