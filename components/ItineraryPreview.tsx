@@ -2213,8 +2213,10 @@ export default function ItineraryPreview({
                             <th className="py-2 px-2.5">Meal Plan</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 text-slate-700 text-[11px]">
-                          {itinerary.days.filter((day) => !day.departureDetails?.enabled && !day.excludeHotel).map((day) => {
+                        <tbody className="divide-y divide-slate-300 text-slate-800 text-[11px]">
+                          {itinerary.days.filter((day) => !day.departureDetails?.enabled && !day.excludeHotel).map((day, rowIdx) => {
+                            const isOddRow = rowIdx % 2 === 0;
+                            const rowBg = isOddRow ? '#E5EAF2' : '#FFFFFF';
                             const isCategoryWise = itinerary.hotelConfigMode === 'category_wise';
                             const t3Options = day.categoryWiseHotels?.threeStar && day.categoryWiseHotels.threeStar.length > 0
                               ? day.categoryWiseHotels.threeStar
@@ -2227,7 +2229,15 @@ export default function ItineraryPreview({
                               : (day.hotelTiers?.fiveStar ? [day.hotelTiers.fiveStar] : []);
 
                             return (
-                              <tr key={day.id} className="hover:bg-slate-50/50 break-inside-avoid">
+                              <tr
+                                key={day.id}
+                                className="break-inside-avoid border-b border-slate-300"
+                                style={{
+                                  backgroundColor: rowBg,
+                                  WebkitPrintColorAdjust: 'exact',
+                                  printColorAdjust: 'exact',
+                                }}
+                              >
                                 <td className="py-1.5 px-2.5 font-semibold text-slate-900 whitespace-nowrap">
                                   <div>Day {day.dayNumber}</div>
                                   {!itinerary.datesNotConfirmed && itinerary.startDate && (
