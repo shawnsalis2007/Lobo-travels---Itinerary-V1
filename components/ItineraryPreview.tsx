@@ -2242,17 +2242,25 @@ export default function ItineraryPreview({
                                   <td className={`py-1.5 px-2.5 ${itinerary.selectedHotelTier === '3_star' ? 'bg-amber-50/60 font-semibold' : ''}`}>
                                     {t3Options.length > 0 ? (
                                       <div className="space-y-1">
-                                        {t3Options.map((opt, optIdx) => (
-                                          <div key={optIdx} className={optIdx > 0 ? "pt-1 border-t border-slate-100" : ""}>
-                                            <div className="font-bold text-slate-900">
-                                              {isCategoryWise && t3Options.length > 1 && (
-                                                <span className="text-[9px] font-black text-amber-800 uppercase mr-1">Opt {optIdx + 1}:</span>
+                                        {t3Options.map((opt, optIdx) => {
+                                          const optPrice = itinerary.pricingTiers?.threeStar?.optionPrices?.[`${day.dayNumber}::${optIdx}`] ?? opt.price;
+                                          return (
+                                            <div key={optIdx} className={optIdx > 0 ? "pt-1 border-t border-slate-100" : ""}>
+                                              <div className="font-bold text-slate-900">
+                                                {isCategoryWise && t3Options.length > 1 && (
+                                                  <span className="text-[9px] font-black text-amber-800 uppercase mr-1">Opt {optIdx + 1}:</span>
+                                                )}
+                                                {opt.name || `3★ Partner Hotel (${day.overnightLocation})`}
+                                              </div>
+                                              <div className="text-[10px] text-slate-500">{opt.roomCategory || 'Standard / Deluxe'}</div>
+                                              {isCategoryWise && itinerary.itemizedPriceSplit && optPrice !== undefined && optPrice > 0 && (
+                                                <div className="text-[10px] font-bold text-amber-800 mt-0.5">
+                                                  {`${itinerary.currencySymbol || '₹'}${optPrice.toLocaleString('en-IN')}`}
+                                                </div>
                                               )}
-                                              {opt.name || `3★ Partner Hotel (${day.overnightLocation})`}
                                             </div>
-                                            <div className="text-[10px] text-slate-500">{opt.roomCategory || 'Standard / Deluxe'}</div>
-                                          </div>
-                                        ))}
+                                          );
+                                        })}
                                       </div>
                                     ) : (
                                       <div>
@@ -2267,17 +2275,25 @@ export default function ItineraryPreview({
                                   <td className={`py-1.5 px-2.5 ${itinerary.selectedHotelTier === '4_star' ? 'bg-blue-50/60 font-semibold' : ''}`}>
                                     {t4Options.length > 0 ? (
                                       <div className="space-y-1">
-                                        {t4Options.map((opt, optIdx) => (
-                                          <div key={optIdx} className={optIdx > 0 ? "pt-1 border-t border-slate-100" : ""}>
-                                            <div className="font-bold text-slate-900">
-                                              {isCategoryWise && t4Options.length > 1 && (
-                                                <span className="text-[9px] font-black text-blue-800 uppercase mr-1">Opt {optIdx + 1}:</span>
+                                        {t4Options.map((opt, optIdx) => {
+                                          const optPrice = itinerary.pricingTiers?.fourStar?.optionPrices?.[`${day.dayNumber}::${optIdx}`] ?? opt.price;
+                                          return (
+                                            <div key={optIdx} className={optIdx > 0 ? "pt-1 border-t border-slate-100" : ""}>
+                                              <div className="font-bold text-slate-900">
+                                                {isCategoryWise && t4Options.length > 1 && (
+                                                  <span className="text-[9px] font-black text-blue-800 uppercase mr-1">Opt {optIdx + 1}:</span>
+                                                )}
+                                                {opt.name || `4★ Deluxe Hotel (${day.overnightLocation})`}
+                                              </div>
+                                              <div className="text-[10px] text-slate-500">{opt.roomCategory || 'Deluxe Room'}</div>
+                                              {isCategoryWise && itinerary.itemizedPriceSplit && optPrice !== undefined && optPrice > 0 && (
+                                                <div className="text-[10px] font-bold text-blue-800 mt-0.5">
+                                                  {`${itinerary.currencySymbol || '₹'}${optPrice.toLocaleString('en-IN')}`}
+                                                </div>
                                               )}
-                                              {opt.name || `4★ Deluxe Hotel (${day.overnightLocation})`}
                                             </div>
-                                            <div className="text-[10px] text-slate-500">{opt.roomCategory || 'Deluxe Room'}</div>
-                                          </div>
-                                        ))}
+                                          );
+                                        })}
                                       </div>
                                     ) : (
                                       <div>
@@ -2292,17 +2308,25 @@ export default function ItineraryPreview({
                                   <td className={`py-1.5 px-2.5 ${itinerary.selectedHotelTier === '5_star' ? 'bg-purple-50/60 font-semibold' : ''}`}>
                                     {t5Options.length > 0 ? (
                                       <div className="space-y-1">
-                                        {t5Options.map((opt, optIdx) => (
-                                          <div key={optIdx} className={optIdx > 0 ? "pt-1 border-t border-slate-100" : ""}>
-                                            <div className="font-bold text-slate-900">
-                                              {isCategoryWise && t5Options.length > 1 && (
-                                                <span className="text-[9px] font-black text-purple-800 uppercase mr-1">Opt {optIdx + 1}:</span>
+                                        {t5Options.map((opt, optIdx) => {
+                                          const optPrice = itinerary.pricingTiers?.fiveStar?.optionPrices?.[`${day.dayNumber}::${optIdx}`] ?? opt.price;
+                                          return (
+                                            <div key={optIdx} className={optIdx > 0 ? "pt-1 border-t border-slate-100" : ""}>
+                                              <div className="font-bold text-slate-900">
+                                                {isCategoryWise && t5Options.length > 1 && (
+                                                  <span className="text-[9px] font-black text-purple-800 uppercase mr-1">Opt {optIdx + 1}:</span>
+                                                )}
+                                                {opt.name || `5★ Luxury Palace Hotel (${day.overnightLocation})`}
+                                              </div>
+                                              <div className="text-[10px] text-slate-500">{opt.roomCategory || 'Luxury Suite'}</div>
+                                              {isCategoryWise && itinerary.itemizedPriceSplit && optPrice !== undefined && optPrice > 0 && (
+                                                <div className="text-[10px] font-bold text-purple-800 mt-0.5">
+                                                  {`${itinerary.currencySymbol || '₹'}${optPrice.toLocaleString('en-IN')}`}
+                                                </div>
                                               )}
-                                              {opt.name || `5★ Luxury Palace Hotel (${day.overnightLocation})`}
                                             </div>
-                                            <div className="text-[10px] text-slate-500">{opt.roomCategory || 'Luxury Suite'}</div>
-                                          </div>
-                                        ))}
+                                          );
+                                        })}
                                       </div>
                                     ) : (
                                       <div>

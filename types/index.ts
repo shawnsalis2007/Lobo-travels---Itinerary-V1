@@ -22,6 +22,7 @@ export interface DayHotelSelection {
   mealPlan: string;
   starCategory?: number;
   address?: string;
+  price?: number;
 }
 
 export interface DayTransfer {
@@ -186,6 +187,8 @@ export interface TierPricingData {
   transportCost?: number;
   accommodationCost?: number;
   flightCost?: number;
+  optionPrices?: Record<string, number>;
+  activeOptionKey?: string;
 }
 
 export interface LumpSumPricingComponents {

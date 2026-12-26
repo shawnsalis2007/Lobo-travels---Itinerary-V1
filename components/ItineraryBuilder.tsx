@@ -1178,6 +1178,108 @@ export default function ItineraryBuilder({
     });
   };
 
+  const handleCategoryOptionPriceChange = (
+    tierKey: 'threeStar' | 'fourStar' | 'fiveStar',
+    dayNumber: number,
+    hotelIdx: number,
+    price: number
+  ) => {
+    const optionKey = `${dayNumber}::${hotelIdx}`;
+    setItinerary(prev => {
+      const currentPricingTiers = prev.pricingTiers || {
+        threeStar: { totalCost: 0, transportCost: 0, accommodationCost: 0 },
+        fourStar: { totalCost: 0, transportCost: 0, accommodationCost: 0 },
+        fiveStar: { totalCost: 0, transportCost: 0, accommodationCost: 0 },
+      };
+      const tierData: TierPricingData = {
+        ...(currentPricingTiers[tierKey] || { totalCost: 0, transportCost: 0, accommodationCost: 0 }),
+      };
+      const optionPrices = { ...(tierData.optionPrices || {}), [optionKey]: price };
+      tierData.optionPrices = optionPrices;
+
+      // Sync price onto matching DayHotelSelection
+      const updatedDays = prev.days.map(d => {
+        if (d.dayNumber !== dayNumber || !d.categoryWiseHotels?.[tierKey]) return d;
+        const list = [...(d.categoryWiseHotels[tierKey] || [])];
+        if (!list[hotelIdx]) return d;
+        list[hotelIdx] = { ...list[hotelIdx], price };
+        return {
+          ...d,
+          categoryWiseHotels: {
+            ...d.categoryWiseHotels,
+            [tierKey]: list,
+          },
+        };
+      });
+
+      const isActiveOption =
+        tierData.activeOptionKey === optionKey || (!tierData.activeOptionKey && hotelIdx === 0);
+
+      if (isActiveOption) {
+        tierData.activeOptionKey = tierData.activeOptionKey || optionKey;
+        tierData.accommodationCost = price;
+        tierData.totalCost = (tierData.transportCost || 0) + price + (tierData.flightCost || 0);
+      }
+
+      const updatedPricingTiers = { ...currentPricingTiers, [tierKey]: tierData };
+      const activeTierKey = prev.selectedHotelTier === '3_star' ? 'threeStar' : prev.selectedHotelTier === '5_star' ? 'fiveStar' : 'fourStar';
+
+      if (tierKey === activeTierKey && isActiveOption) {
+        const payment = computePayment(tierData.totalCost, prev.advancePaid);
+        return {
+          ...prev,
+          days: updatedDays,
+          pricingTiers: updatedPricingTiers,
+          totalCost: tierData.totalCost,
+          accommodationRate: price,
+          ...payment,
+        };
+      }
+
+      return {
+        ...prev,
+        days: updatedDays,
+        pricingTiers: updatedPricingTiers,
+      };
+    });
+  };
+
+  const handleSelectCategoryOption = (
+    tierKey: 'threeStar' | 'fourStar' | 'fiveStar',
+    dayNumber: number,
+    hotelIdx: number,
+    fallbackPrice?: number
+  ) => {
+    const optionKey = `${dayNumber}::${hotelIdx}`;
+    const starTier: HotelStarTier = tierKey === 'threeStar' ? '3_star' : tierKey === 'fiveStar' ? '5_star' : '4_star';
+    setItinerary(prev => {
+      const currentPricingTiers = prev.pricingTiers || {
+        threeStar: { totalCost: 0, transportCost: 0, accommodationCost: 0 },
+        fourStar: { totalCost: 0, transportCost: 0, accommodationCost: 0 },
+        fiveStar: { totalCost: 0, transportCost: 0, accommodationCost: 0 },
+      };
+      const tierData: TierPricingData = {
+        ...(currentPricingTiers[tierKey] || { totalCost: 0, transportCost: 0, accommodationCost: 0 }),
+      };
+      tierData.activeOptionKey = optionKey;
+      const optPrice = tierData.optionPrices?.[optionKey] ?? fallbackPrice ?? tierData.accommodationCost ?? 0;
+      tierData.accommodationCost = optPrice;
+      tierData.totalCost = (tierData.transportCost || 0) + optPrice + (tierData.flightCost || 0);
+
+      const updatedPricingTiers = { ...currentPricingTiers, [tierKey]: tierData };
+      const payment = computePayment(tierData.totalCost, prev.advancePaid);
+      return {
+        ...prev,
+        selectedHotelTier: starTier,
+        pricingTiers: updatedPricingTiers,
+        totalCost: tierData.totalCost,
+        transportRate: tierData.transportCost,
+        accommodationRate: optPrice,
+        ...payment,
+      };
+    });
+  };
+
   const computeLumpSumTotalCost = (
     trans: number,
     accom: number,
@@ -8930,6 +9032,175 @@ export default function ItineraryBuilder({
                           </div>
                         </div>
                       )}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Category-Wise Hotel Option Pricing (Separate inputs when multiple hotels selected) */}
+              {itinerary.hotelTiersEnabled && itinerary.hotelConfigMode === 'category_wise' && (() => {
+                const enabledTiers = itinerary.enabledHotelTiers || { star3: true, star4: true, star5: true };
+                const currSym = itinerary.currencySymbol || '₹';
+                const allTierDefs: Array<{
+                  tierKey: 'threeStar' | 'fourStar' | 'fiveStar';
+                  starTier: HotelStarTier;
+                  label: string;
+                  stars: string;
+                  enabled: boolean;
+                }> = [
+                  { tierKey: 'threeStar', starTier: '3_star', label: '3★ Comfort', stars: '3★', enabled: enabledTiers.star3 !== false },
+                  { tierKey: 'fourStar', starTier: '4_star', label: '4★ Deluxe', stars: '4★', enabled: enabledTiers.star4 !== false },
+                  { tierKey: 'fiveStar', starTier: '5_star', label: '5★ Luxury', stars: '5★', enabled: enabledTiers.star5 !== false },
+                ];
+                const tierDefs = allTierDefs.filter(t => t.enabled);
+
+                const tierGroups = tierDefs.map(td => {
+                  const entries: Array<{
+                    dayNumber: number;
+                    destination: string;
+                    hotelIdx: number;
+                    hotel: DayHotelSelection;
+                    optionKey: string;
+                    price: number;
+                  }> = [];
+                  itinerary.days.forEach(d => {
+                    const list = d.categoryWiseHotels?.[td.tierKey] || [];
+                    list.forEach((h, idx) => {
+                      const optionKey = `${d.dayNumber}::${idx}`;
+                      const price =
+                        itinerary.pricingTiers?.[td.tierKey]?.optionPrices?.[optionKey] ??
+                        h.price ??
+                        0;
+                      entries.push({
+                        dayNumber: d.dayNumber,
+                        destination: d.overnightLocation || d.destination || `Day ${d.dayNumber}`,
+                        hotelIdx: idx,
+                        hotel: h,
+                        optionKey,
+                        price,
+                      });
+                    });
+                  });
+                  return { ...td, entries };
+                }).filter(g => g.entries.length > 0);
+
+                const totalOptionsCount = tierGroups.reduce((sum, g) => sum + g.entries.length, 0);
+                if (totalOptionsCount <= 1) return null;
+
+                return (
+                  <div className="p-5 rounded-2xl bg-gradient-to-br from-blue-50/50 via-white to-slate-50 border border-blue-200 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-blue-200/80 pb-3">
+                      <div>
+                        <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                          <Building2 className="w-4 h-4 text-blue-600" />
+                          Category-Wise Hotel Option Prices
+                        </h3>
+                        <p className="text-[11px] text-slate-500">
+                          Enter separate rates for each hotel option. Select an option to apply it to the active quote totals.
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-blue-100 text-blue-800 w-fit">
+                        {totalOptionsCount} Hotel Options
+                      </span>
+                    </div>
+
+                    <div className="space-y-4">
+                      {tierGroups.map(group => {
+                        const activeOptKey =
+                          itinerary.pricingTiers?.[group.tierKey]?.activeOptionKey ||
+                          group.entries[0]?.optionKey;
+                        const isTierActive = itinerary.selectedHotelTier === group.starTier;
+
+                        return (
+                          <div key={group.tierKey} className="space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-extrabold text-slate-800">
+                                {group.label}
+                              </span>
+                              <span className="text-[10px] font-semibold text-slate-500">
+                                {group.entries.length} option{group.entries.length > 1 ? 's' : ''}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                              {group.entries.map((entry, flatIdx) => {
+                                const letter = String.fromCharCode(65 + (flatIdx % 26));
+                                const isActive = isTierActive && activeOptKey === entry.optionKey;
+                                return (
+                                  <div
+                                    key={entry.optionKey}
+                                    className={`p-3 rounded-xl border-2 transition ${
+                                      isActive
+                                        ? 'border-blue-500 bg-blue-50/40 shadow-sm'
+                                        : 'border-slate-200 bg-white hover:border-slate-300'
+                                    }`}
+                                  >
+                                    <div className="flex items-start justify-between gap-2 mb-2">
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-slate-900 text-amber-300">
+                                            Option {letter}
+                                          </span>
+                                          <span className="text-[10px] font-bold text-slate-500">
+                                            Day {entry.dayNumber} · {entry.destination}
+                                          </span>
+                                        </div>
+                                        <div className="text-xs font-bold text-slate-900 mt-1 break-words">
+                                          {entry.hotel.name}
+                                        </div>
+                                        <div className="text-[10px] text-slate-500 break-words">
+                                          {group.stars}
+                                          {entry.hotel.roomCategory ? ` · ${entry.hotel.roomCategory}` : ''}
+                                          {entry.hotel.mealPlan ? ` · ${entry.hotel.mealPlan}` : ''}
+                                        </div>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleSelectCategoryOption(
+                                            group.tierKey,
+                                            entry.dayNumber,
+                                            entry.hotelIdx,
+                                            entry.price
+                                          )
+                                        }
+                                        className={`shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold transition ${
+                                          isActive
+                                            ? 'bg-blue-600 text-white'
+                                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                                        }`}
+                                      >
+                                        {isActive ? 'Active' : 'Use'}
+                                      </button>
+                                    </div>
+
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                                        Hotel Option Price ({currSym})
+                                      </label>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="500"
+                                        value={entry.price}
+                                        onChange={(e) =>
+                                          handleCategoryOptionPriceChange(
+                                            group.tierKey,
+                                            entry.dayNumber,
+                                            entry.hotelIdx,
+                                            parseFloat(e.target.value) || 0
+                                          )
+                                        }
+                                        className="w-full px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                      />
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 );
