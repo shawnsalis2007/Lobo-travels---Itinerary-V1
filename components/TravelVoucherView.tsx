@@ -1034,7 +1034,7 @@ export default function TravelVoucherView({
                     )}
                   </div>
                   <div className="rounded-lg border border-slate-200 w-full overflow-x-hidden print:overflow-visible">
-                    <table className="w-full text-left text-xs">
+                    <table className="w-full text-left text-xs hotel-accommodations-table">
                       <thead className="bg-[#151521] text-amber-300 font-semibold text-[10px]">
                         <tr>
                           <th className="py-1.5 px-3">Day / Night</th>
@@ -1044,8 +1044,10 @@ export default function TravelVoucherView({
                           <th className="py-1.5 px-3">Meal Plan</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 text-slate-700 text-[10px]">
-                        {itinerary.days.filter((day) => !day.departureDetails?.enabled && !day.excludeHotel).map((day) => {
+                      <tbody className="divide-y divide-slate-300 text-slate-800 text-[10px]">
+                        {itinerary.days.filter((day) => !day.departureDetails?.enabled && !day.excludeHotel).map((day, rowIdx) => {
+                          const isOddRow = rowIdx % 2 === 0;
+                          const rowBg = isOddRow ? '#E5EAF2' : '#FFFFFF';
                           const activeTierKey =
                             itinerary.selectedHotelTier === '3_star'
                               ? 'threeStar'
@@ -1058,23 +1060,31 @@ export default function TravelVoucherView({
                           const displayedHotel = (tierOption?.name?.trim() ? tierOption : null) || day.hotel || tierOption;
 
                           return (
-                            <tr key={day.id} className="hover:bg-slate-50/50 break-inside-avoid">
-                              <td className="py-1.5 px-3 font-semibold text-slate-900 whitespace-nowrap">
+                            <tr
+                              key={day.id}
+                              className="break-inside-avoid border-b border-slate-300"
+                              style={{
+                                backgroundColor: rowBg,
+                                WebkitPrintColorAdjust: 'exact',
+                                printColorAdjust: 'exact',
+                              }}
+                            >
+                              <td className="py-1.5 px-3 font-semibold text-slate-900 whitespace-nowrap bg-transparent">
                                 <div>Day {day.dayNumber}</div>
                                 {!itinerary.datesNotConfirmed && itinerary.startDate && (
-                                  <div className="text-[9.5px] text-slate-400 font-normal">
+                                  <div className="text-[9.5px] text-slate-500 font-normal">
                                     {formatDayDate(itinerary.startDate, day.dayNumber)}
                                   </div>
                                 )}
                               </td>
-                              <td className="py-1.5 px-3">{day.overnightLocation}</td>
-                              <td className="py-1.5 px-3 font-bold text-slate-900">
+                              <td className="py-1.5 px-3 bg-transparent">{day.overnightLocation}</td>
+                              <td className="py-1.5 px-3 font-bold text-slate-900 bg-transparent">
                                 {displayedHotel?.name || `Partner Hotel Confirmed (${day.overnightLocation})`}
                               </td>
-                              <td className="py-1.5 px-3 text-slate-600">
+                              <td className="py-1.5 px-3 text-slate-600 bg-transparent">
                                 {displayedHotel?.roomCategory || 'Deluxe Room'}
                               </td>
-                              <td className="py-1.5 px-3 text-slate-600">
+                              <td className="py-1.5 px-3 text-slate-700 bg-transparent">
                                 {displayedHotel?.mealPlan || 'Breakfast Included (CP)'}
                               </td>
                             </tr>

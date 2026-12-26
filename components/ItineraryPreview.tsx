@@ -2190,7 +2190,7 @@ export default function ItineraryPreview({
                   {itinerary.hotelTiersEnabled && hotelMatrixView === 'matrix' ? (
                     /* Multi-Tier Side-by-Side Matrix Table */
                     <div className="rounded-lg border border-slate-200 w-full overflow-x-hidden print:overflow-visible">
-                      <table className="w-full text-left text-xs">
+                      <table className="w-full text-left text-xs hotel-accommodations-table">
                         <thead className="bg-[#151521] text-amber-300 font-semibold text-[11px]">
                           <tr>
                             <th className="py-2 px-2.5">Day / Night</th>
@@ -2238,31 +2238,31 @@ export default function ItineraryPreview({
                                   printColorAdjust: 'exact',
                                 }}
                               >
-                                <td className="py-1.5 px-2.5 font-semibold text-slate-900 whitespace-nowrap">
+                                <td className="py-1.5 px-2.5 font-semibold text-slate-900 whitespace-nowrap bg-transparent">
                                   <div>Day {day.dayNumber}</div>
                                   {!itinerary.datesNotConfirmed && itinerary.startDate && (
-                                    <div className="text-[10px] text-slate-400 font-normal">
+                                    <div className="text-[10px] text-slate-500 font-normal">
                                       {formatDayDate(itinerary.startDate, day.dayNumber)}
                                     </div>
                                   )}
                                 </td>
-                                <td className="py-1.5 px-2.5 whitespace-nowrap">{day.overnightLocation}</td>
+                                <td className="py-1.5 px-2.5 whitespace-nowrap bg-transparent">{day.overnightLocation}</td>
                                 
                                 {itinerary.enabledHotelTiers?.star3 !== false && (
-                                  <td className={`py-1.5 px-2.5 ${itinerary.selectedHotelTier === '3_star' ? 'bg-amber-50/60 font-semibold' : ''}`}>
+                                  <td className="py-1.5 px-2.5 bg-transparent">
                                     {t3Options.length > 0 ? (
-                                      <div className="space-y-1">
+                                      <div className="space-y-1 bg-transparent">
                                         {t3Options.map((opt, optIdx) => {
                                           const optPrice = itinerary.pricingTiers?.threeStar?.optionPrices?.[`${day.dayNumber}::${optIdx}`] ?? opt.price;
                                           return (
-                                            <div key={optIdx} className={optIdx > 0 ? "pt-1 border-t border-slate-100" : ""}>
+                                            <div key={optIdx} className={`bg-transparent ${optIdx > 0 ? "pt-1 border-t border-slate-300/75" : ""}`}>
                                               <div className="font-bold text-slate-900">
                                                 {isCategoryWise && t3Options.length > 1 && (
                                                   <span className="text-[9px] font-black text-amber-800 uppercase mr-1">Opt {optIdx + 1}:</span>
                                                 )}
                                                 {opt.name || `3★ Partner Hotel (${day.overnightLocation})`}
                                               </div>
-                                              <div className="text-[10px] text-slate-500">{opt.roomCategory || 'Standard / Deluxe'}</div>
+                                              <div className="text-[10px] text-slate-600">{opt.roomCategory || 'Standard / Deluxe'}</div>
                                               {isCategoryWise && itinerary.itemizedPriceSplit && optPrice !== undefined && optPrice > 0 && (
                                                 <div className="text-[10px] font-bold text-amber-800 mt-0.5">
                                                   {`${itinerary.currencySymbol || '₹'}${optPrice.toLocaleString('en-IN')}`}
@@ -2273,29 +2273,29 @@ export default function ItineraryPreview({
                                         })}
                                       </div>
                                     ) : (
-                                      <div>
+                                      <div className="bg-transparent">
                                         <div className="font-bold text-slate-900">{`3★ Partner Hotel (${day.overnightLocation})`}</div>
-                                        <div className="text-[10px] text-slate-500">Standard Room</div>
+                                        <div className="text-[10px] text-slate-600">Standard Room</div>
                                       </div>
                                     )}
                                   </td>
                                 )}
 
                                 {itinerary.enabledHotelTiers?.star4 !== false && (
-                                  <td className={`py-1.5 px-2.5 ${itinerary.selectedHotelTier === '4_star' ? 'bg-blue-50/60 font-semibold' : ''}`}>
+                                  <td className="py-1.5 px-2.5 bg-transparent">
                                     {t4Options.length > 0 ? (
-                                      <div className="space-y-1">
+                                      <div className="space-y-1 bg-transparent">
                                         {t4Options.map((opt, optIdx) => {
                                           const optPrice = itinerary.pricingTiers?.fourStar?.optionPrices?.[`${day.dayNumber}::${optIdx}`] ?? opt.price;
                                           return (
-                                            <div key={optIdx} className={optIdx > 0 ? "pt-1 border-t border-slate-100" : ""}>
+                                            <div key={optIdx} className={`bg-transparent ${optIdx > 0 ? "pt-1 border-t border-slate-300/75" : ""}`}>
                                               <div className="font-bold text-slate-900">
                                                 {isCategoryWise && t4Options.length > 1 && (
                                                   <span className="text-[9px] font-black text-blue-800 uppercase mr-1">Opt {optIdx + 1}:</span>
                                                 )}
                                                 {opt.name || `4★ Deluxe Hotel (${day.overnightLocation})`}
                                               </div>
-                                              <div className="text-[10px] text-slate-500">{opt.roomCategory || 'Deluxe Room'}</div>
+                                              <div className="text-[10px] text-slate-600">{opt.roomCategory || 'Deluxe Room'}</div>
                                               {isCategoryWise && itinerary.itemizedPriceSplit && optPrice !== undefined && optPrice > 0 && (
                                                 <div className="text-[10px] font-bold text-blue-800 mt-0.5">
                                                   {`${itinerary.currencySymbol || '₹'}${optPrice.toLocaleString('en-IN')}`}
@@ -2306,29 +2306,29 @@ export default function ItineraryPreview({
                                         })}
                                       </div>
                                     ) : (
-                                      <div>
+                                      <div className="bg-transparent">
                                         <div className="font-bold text-slate-900">{`4★ Deluxe Hotel (${day.overnightLocation})`}</div>
-                                        <div className="text-[10px] text-slate-500">Deluxe Room</div>
+                                        <div className="text-[10px] text-slate-600">Deluxe Room</div>
                                       </div>
                                     )}
                                   </td>
                                 )}
 
                                 {itinerary.enabledHotelTiers?.star5 !== false && (
-                                  <td className={`py-1.5 px-2.5 ${itinerary.selectedHotelTier === '5_star' ? 'bg-purple-50/60 font-semibold' : ''}`}>
+                                  <td className="py-1.5 px-2.5 bg-transparent">
                                     {t5Options.length > 0 ? (
-                                      <div className="space-y-1">
+                                      <div className="space-y-1 bg-transparent">
                                         {t5Options.map((opt, optIdx) => {
                                           const optPrice = itinerary.pricingTiers?.fiveStar?.optionPrices?.[`${day.dayNumber}::${optIdx}`] ?? opt.price;
                                           return (
-                                            <div key={optIdx} className={optIdx > 0 ? "pt-1 border-t border-slate-100" : ""}>
+                                            <div key={optIdx} className={`bg-transparent ${optIdx > 0 ? "pt-1 border-t border-slate-300/75" : ""}`}>
                                               <div className="font-bold text-slate-900">
                                                 {isCategoryWise && t5Options.length > 1 && (
                                                   <span className="text-[9px] font-black text-purple-800 uppercase mr-1">Opt {optIdx + 1}:</span>
                                                 )}
                                                 {opt.name || `5★ Luxury Palace Hotel (${day.overnightLocation})`}
                                               </div>
-                                              <div className="text-[10px] text-slate-500">{opt.roomCategory || 'Luxury Suite'}</div>
+                                              <div className="text-[10px] text-slate-600">{opt.roomCategory || 'Luxury Suite'}</div>
                                               {isCategoryWise && itinerary.itemizedPriceSplit && optPrice !== undefined && optPrice > 0 && (
                                                 <div className="text-[10px] font-bold text-purple-800 mt-0.5">
                                                   {`${itinerary.currencySymbol || '₹'}${optPrice.toLocaleString('en-IN')}`}
@@ -2339,15 +2339,15 @@ export default function ItineraryPreview({
                                         })}
                                       </div>
                                     ) : (
-                                      <div>
+                                      <div className="bg-transparent">
                                         <div className="font-bold text-slate-900">{`5★ Luxury Palace Hotel (${day.overnightLocation})`}</div>
-                                        <div className="text-[10px] text-slate-500">Luxury Suite</div>
+                                        <div className="text-[10px] text-slate-600">Luxury Suite</div>
                                       </div>
                                     )}
                                   </td>
                                 )}
 
-                                <td className="py-1.5 px-2.5 text-slate-600 whitespace-nowrap">
+                                <td className="py-1.5 px-2.5 text-slate-700 whitespace-nowrap bg-transparent">
                                   {day.hotelTiers?.fourStar?.mealPlan || day.hotel?.mealPlan || 'Breakfast (CP)'}
                                 </td>
                               </tr>
@@ -2359,7 +2359,7 @@ export default function ItineraryPreview({
                   ) : (
                     /* Standard / Single-Tier Accommodations Table */
                     <div className="rounded-lg border border-slate-200 w-full overflow-x-hidden print:overflow-visible">
-                      <table className="w-full text-left text-xs">
+                      <table className="w-full text-left text-xs hotel-accommodations-table">
                         <thead className="bg-[#151521] text-amber-300 font-semibold text-[11px]">
                           <tr>
                             <th className="py-2 px-3">Day / Night</th>
@@ -2369,31 +2369,41 @@ export default function ItineraryPreview({
                             <th className="py-2 px-3">Meal Plan</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 text-slate-700 text-[11px]">
-                          {itinerary.days.filter((day) => !day.departureDetails?.enabled && !day.excludeHotel).map((day) => {
+                        <tbody className="divide-y divide-slate-300 text-slate-800 text-[11px]">
+                          {itinerary.days.filter((day) => !day.departureDetails?.enabled && !day.excludeHotel).map((day, rowIdx) => {
+                            const isOddRow = rowIdx % 2 === 0;
+                            const rowBg = isOddRow ? '#E5EAF2' : '#FFFFFF';
                             const activeTierKey = itinerary.selectedHotelTier === '3_star' ? 'threeStar' : itinerary.selectedHotelTier === '5_star' ? 'fiveStar' : 'fourStar';
                             const tierOption = itinerary.hotelTiersEnabled
                               ? (day.hotelTiers?.[activeTierKey] || day.categoryWiseHotels?.[activeTierKey]?.[0])
                               : undefined;
                             const displayedHotel = (tierOption?.name?.trim() ? tierOption : null) || day.hotel || tierOption;
                             return (
-                              <tr key={day.id} className="hover:bg-slate-50/50 break-inside-avoid">
-                                <td className="py-1.5 px-3 font-semibold text-slate-900 whitespace-nowrap">
+                              <tr
+                                key={day.id}
+                                className="break-inside-avoid border-b border-slate-300"
+                                style={{
+                                  backgroundColor: rowBg,
+                                  WebkitPrintColorAdjust: 'exact',
+                                  printColorAdjust: 'exact',
+                                }}
+                              >
+                                <td className="py-1.5 px-3 font-semibold text-slate-900 whitespace-nowrap bg-transparent">
                                   <div>Day {day.dayNumber}</div>
                                   {!itinerary.datesNotConfirmed && itinerary.startDate && (
-                                    <div className="text-[10px] text-slate-400 font-normal">
+                                    <div className="text-[10px] text-slate-500 font-normal">
                                       {formatDayDate(itinerary.startDate, day.dayNumber)}
                                     </div>
                                   )}
                                 </td>
-                                <td className="py-1.5 px-3">{day.overnightLocation}</td>
-                                <td className="py-1.5 px-3 font-bold text-slate-900">
+                                <td className="py-1.5 px-3 bg-transparent">{day.overnightLocation}</td>
+                                <td className="py-1.5 px-3 font-bold text-slate-900 bg-transparent">
                                   {displayedHotel?.name || `Partner Hotel (${day.overnightLocation})`}
                                 </td>
-                                <td className="py-1.5 px-3 text-slate-600">
+                                <td className="py-1.5 px-3 text-slate-600 bg-transparent">
                                   {displayedHotel?.roomCategory || 'Deluxe Room'}
                                 </td>
-                                <td className="py-1.5 px-3 text-slate-600">
+                                <td className="py-1.5 px-3 text-slate-700 bg-transparent">
                                   {displayedHotel?.mealPlan || 'Breakfast Included (CP)'}
                                 </td>
                               </tr>
