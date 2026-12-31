@@ -101,7 +101,7 @@ export default function LoadingIndicator({
       {subtext && (
         <p
           className={`text-xs sm:text-sm mt-1.5 max-w-xs sm:max-w-sm leading-relaxed ${
-            variant === 'dark' ? 'text-slate-400' : 'text-slate-600'
+            variant === 'dark' ? 'text-[#A8AAB3]' : 'text-slate-600'
           }`}
         >
           {subtext}

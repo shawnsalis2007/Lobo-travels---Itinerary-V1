@@ -554,11 +554,11 @@ export default function Home() {
             </div>
             <div>
               <span className="text-lg font-bold text-white tracking-tight">LOBO'S TRAVEL WIZARD</span>
-              <p className="text-[11px] text-[#9899A1]">Tour Operations & Multi-Brand Fleet Platform</p>
+              <p className="text-[11px] text-[#A8AAB3]">Tour Operations & Multi-Brand Fleet Platform</p>
             </div>
           </div>
           <div className="flex items-center gap-2 text-xs text-amber-300 font-semibold px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/20">
-            <Lock className="w-3.5 h-3.5" />
+            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Secure Operations Portal</span>
           </div>
         </header>
@@ -572,7 +572,7 @@ export default function Home() {
           />
         </main>
 
-        <footer className="p-4 text-center text-xs text-slate-500 border-t border-[#26214F]">
+        <footer className="p-4 text-center text-xs text-[#A8AAB3] border-t border-[#26214F]">
           © {new Date().getFullYear()} Lobo's Travel Wizard Tour Operations. Restricted access — authorized personnel only.
         </footer>
       </div>
